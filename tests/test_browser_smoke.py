@@ -274,6 +274,25 @@ class TestBrowserSmoke(unittest.TestCase):
                 self.assertNotEqual(initial_theme, flipped_theme)
                 page.locator("#theme-btn").click()
                 self.assertEqual(page.locator("html").get_attribute("data-theme"), initial_theme)
+
+                # 9. Motion pauses ONLY on page hidden (visibilitychange), never on window blur
+                hidden_after_blur = page.evaluate("""() => {
+                  window.dispatchEvent(new Event('blur'));
+                  return document.documentElement.classList.contains('page-hidden');
+                }""")
+                self.assertFalse(hidden_after_blur)
+                visibility_states = page.evaluate("""() => {
+                  let mockHidden = true;
+                  Object.defineProperty(document, 'hidden', { configurable: true, get: () => mockHidden });
+                  document.dispatchEvent(new Event('visibilitychange'));
+                  const whileHidden = document.documentElement.classList.contains('page-hidden');
+                  mockHidden = false;
+                  document.dispatchEvent(new Event('visibilitychange'));
+                  const afterVisible = document.documentElement.classList.contains('page-hidden');
+                  return { whileHidden, afterVisible };
+                }""")
+                self.assertTrue(visibility_states["whileHidden"])
+                self.assertFalse(visibility_states["afterVisible"])
             finally:
                 browser.close()
 

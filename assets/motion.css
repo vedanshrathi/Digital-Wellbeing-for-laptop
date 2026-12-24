@@ -785,7 +785,7 @@ button.insight-banner:hover { background: var(--bg4); }
 }
 .quiz-option.selected .quiz-opt-key {
   background: var(--accent);
-  color: #0c0c0f;
+  color: var(--accent-fg, #0c0c0f);
 }
 .quiz-score-banner {
   display: flex;
@@ -818,6 +818,13 @@ button.insight-banner:hover { background: var(--bg4); }
   font-size: 12px;
 }
 .quiz-review-item.wrong { border-left-color: var(--danger); }
+
+/* Pause animations ONLY when the page itself is hidden (never on window blur) */
+html.page-hidden *,
+html.page-hidden *::before,
+html.page-hidden *::after {
+  animation-play-state: paused !important;
+}
 
 /* Strictly honor prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {

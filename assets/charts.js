@@ -83,12 +83,17 @@
       global.cancelAnimationFrame(canvas.__animId);
       canvas.__animId = 0;
     }
-    if (reducedMotion() || durationMs <= 0) {
+    if (reducedMotion() || document.hidden || durationMs <= 0) {
       drawFrame(1);
       return;
     }
     const start = performance.now();
     const step = (now) => {
+      if (document.hidden) {
+        canvas.__animId = 0;
+        drawFrame(1);
+        return;
+      }
       const raw = (now - start) / durationMs;
       const t = Math.min(1, Math.max(0, raw));
       drawFrame(t);

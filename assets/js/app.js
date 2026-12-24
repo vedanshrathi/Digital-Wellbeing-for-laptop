@@ -160,7 +160,22 @@ function connectEvents() {
   await updateHealth();
   await loadOverview();
   connectEvents();
+  const syncVisibilityPause = () => {
+    const hidden = Boolean(document.hidden);
+    document.documentElement.classList.toggle('page-hidden', hidden);
+    if (hidden) {
+      clearInterval(homeFocusTick);
+      homeFocusTick = null;
+      clearInterval(focusInterval);
+      focusInterval = null;
+    } else {
+      refreshAll();
+    }
+  };
+  document.addEventListener('visibilitychange', syncVisibilityPause);
+  document.documentElement.classList.toggle('page-hidden', Boolean(document.hidden));
   setInterval(() => {
+    if (document.hidden) return;
     updateHealth();
     if (activeSection === 'overview') loadOverview();
   }, 15000);

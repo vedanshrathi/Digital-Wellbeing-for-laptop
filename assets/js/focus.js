@@ -14,7 +14,7 @@ function runFocusClock(seconds) {
     renderTimer();
     if (!focusRemainingSecs) stopTimer(true);
   };
-  focusInterval = setInterval(tick, 250);
+  if (!document.hidden) focusInterval = setInterval(tick, 250);
   document.getElementById('focus-state-badge').textContent = 'Running';
   document.getElementById('timer-start-btn').disabled = true;
   document.getElementById('timer-pause-btn').disabled = false;
@@ -90,7 +90,7 @@ function playFocusChime() {
 }
 
 function launchFocusBurst() {
-  if (prefersReducedMotion()) return;
+  if (prefersReducedMotion() || document.hidden) return;
   const canvas = document.getElementById('focus-confetti');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
@@ -102,6 +102,10 @@ function launchFocusBurst() {
     return { x: w / 2, y: h / 2, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 0.8, life: 1, col: cols[i % cols.length], r: 2.5 + Math.random() * 2 };
   });
   const step = () => {
+    if (document.hidden) {
+      ctx.clearRect(0, 0, w, h);
+      return;
+    }
     ctx.clearRect(0, 0, w, h);
     let alive = false;
     parts.forEach(p => {
