@@ -98,7 +98,7 @@ class TestBrowserSmoke(unittest.TestCase):
                 "INSERT INTO usage_hourly (app_name, date, hour, seconds) VALUES (?, ?, ?, ?)",
                 ("Google Chrome", today_str, 10, 1200),
             )
-        db.upsert_limit("Google Chrome", 60, True, "notify", "Browsing")
+        db.upsert_limit("Google Chrome", 10, True, "notify", "Browsing")
         db.set_user_setting("onboarding_done", False)
 
     def test_all_sections_dialogs_and_main_controls_without_console_errors(self):
@@ -146,39 +146,76 @@ class TestBrowserSmoke(unittest.TestCase):
                 page.locator("#onboarding-modal button.btn-accent").click()
                 page.locator("#onboarding-modal").wait_for(state="hidden", timeout=5000)
 
-                # 2. Overview section & topbar controls
+                # 2. Phone-style Home: Goal Ring, Focus & Bedtime toggles, Weekly chart, Top Apps + Timer sheet
                 page.locator("#sec-overview.active").wait_for(state="visible", timeout=5000)
-                page.locator("#today-app-list .app-row").first.wait_for(state="visible", timeout=5000)
-                page.locator("#ringChart").wait_for(state="visible", timeout=5000)
-                page.locator("#hourlyChart").wait_for(state="visible", timeout=5000)
+                page.locator("#home-goal-progress").wait_for(state="visible", timeout=5000)
+                page.locator("#homeWeeklyChart").wait_for(state="visible", timeout=5000)
+                page.locator("#today-app-list .home-app-row").first.wait_for(state="visible", timeout=5000)
 
                 page.locator("#pause-toggle-btn").click()
                 page.locator("#pause-toggle-btn:has-text('Resume')").wait_for(state="visible", timeout=5000)
                 page.locator("#pause-toggle-btn").click()
                 page.locator("#pause-toggle-btn:has-text('Pause')").wait_for(state="visible", timeout=5000)
 
+                # Home Focus quick toggle
+                page.locator("#home-focus-toggle").click()
+                page.locator("#home-focus-end").wait_for(state="visible", timeout=5000)
+                page.locator("#home-focus-toggle").click()  # Pause
+                page.locator("#home-focus-end").click()
+
+                # Home Bedtime toggle & editable times
+                page.fill("#home-bedtime-start", "23:00")
+                page.fill("#home-bedtime-end", "06:30")
+                if not page.locator("#home-bedtime-toggle").is_checked():
+                    page.locator("label:has(#home-bedtime-toggle)").click()
+                page.locator("#home-bedtime-save").click()
+                page.locator("#home-bedtime-status:has-text('On · 23:00 to 06:30')").wait_for(state="visible", timeout=5000)
+
+                # Reached limit ("Google Chrome": 1200s >= 10m) shows midnight reset & emergency exit, NO Extend/quiz
+                chrome_reached_btn = page.locator("#today-app-list button[data-action='open-reached-info'][data-app='Google Chrome']")
+                chrome_reached_btn.wait_for(state="visible", timeout=5000)
+                chrome_reached_btn.click()
+                page.locator("#timer-sheet-modal.show").wait_for(state="visible", timeout=5000)
+                sheet_text = page.locator("#timer-sheet-body").inner_text()
+                self.assertIn("Midnight", sheet_text)
+                self.assertIn("emergency exit", sheet_text.lower())
+                self.assertEqual(page.locator("#timer-sheet-body button:has-text('Extend')").count(), 0)
+                self.assertEqual(page.locator("#timer-sheet-body button:has-text('Quiz')").count(), 0)
+                page.locator("#timer-sheet-body button:has-text('Got it')").click()
+                page.locator("#timer-sheet-modal").wait_for(state="hidden", timeout=3000)
+
+                # Unreached app ("Code") gets Set timer sheet with Phase 1 names
+                page.locator("#today-app-list button[data-action='open-timer-sheet'][data-app='Code']").click()
+                page.locator("#timer-sheet-modal.show").wait_for(state="visible", timeout=5000)
+                mode_labels = page.locator("#timer-sheet-mode option").all_inner_texts()
+                self.assertEqual(mode_labels, ["Remind me", "Make me wait", "Block"])
+                page.locator("#timer-sheet-body button[data-timer-preset='30']").click()
+                page.locator("#timer-sheet-body button:has-text('Save timer')").click()
+                page.locator("#timer-sheet-modal").wait_for(state="hidden", timeout=5000)
+
                 page.locator("#export-dropdown > button").click()
                 page.locator("#export-dropdown.open").wait_for(state="visible", timeout=3000)
                 page.keyboard.press("Escape")
-                page.locator("#overview-insight").click()
 
                 # App detail modal opens and renders mini 14-day chart
-                page.locator("#today-app-list .app-row").first.click()
+                page.locator("#today-app-list button[data-app-detail]").first.click()
                 page.locator("#app-modal.show").wait_for(state="visible", timeout=5000)
                 page.locator("#app-detail-chart").wait_for(state="visible", timeout=5000)
                 page.locator("#app-modal button:has-text('Close')").click()
                 page.locator("#app-modal").wait_for(state="hidden", timeout=5000)
 
-                # 3. Analytics section
+                # 3. Stats section (Daily Trend, Hourly Activity, Heatmap)
                 page.locator("button.nav-item[data-sec='analytics']").click()
                 page.locator("#sec-analytics.active").wait_for(state="visible", timeout=5000)
                 page.select_option("#range-select", "30")
                 page.locator("#trend-badge:has-text('30 days')").wait_for(state="visible", timeout=5000)
                 page.locator("#dayChart").wait_for(state="visible", timeout=5000)
+                page.locator("#hourlyChart").wait_for(state="visible", timeout=5000)
                 page.locator("#heatmap-grid .hm-cell").first.wait_for(state="visible", timeout=5000)
 
-                # 4. Focus section & timer lifecycle
-                page.locator("button.nav-item[data-sec='focus']").click()
+                # 4. Full Focus section (reached via Home Focus card link) & timer lifecycle
+                page.locator("button.nav-item[data-sec='overview']").click()
+                page.locator("#sec-overview button[data-sec='focus']").click()
                 page.locator("#sec-focus.active").wait_for(state="visible", timeout=5000)
                 page.locator("#timer-start-btn").click()
                 page.locator("#timer-pause-btn:enabled").wait_for(state="visible", timeout=5000)
@@ -186,7 +223,7 @@ class TestBrowserSmoke(unittest.TestCase):
                 page.locator("#timer-stop-btn").click()
                 page.locator("#timer-stop-btn:disabled").wait_for(state="visible", timeout=5000)
 
-                # 5. Limits section & adding/updating a limit
+                # 5. App Timers section & adding/updating a timer
                 page.locator("button.nav-item[data-sec='limits']").click()
                 page.locator("#sec-limits.active").wait_for(state="visible", timeout=5000)
                 page.locator("#limits-list .limit-item").first.wait_for(state="visible", timeout=5000)
@@ -197,17 +234,18 @@ class TestBrowserSmoke(unittest.TestCase):
                 notepad_row.locator("button.preset-btn:has-text('30')").click()
                 page.locator("#sec-limits button:has-text('Save All Limits')").click()
 
-                # 6. Settings & Privacy section + Review setup modal reopen
+                # 6. Settings section, Advanced drawer, & Review setup modal reopen
                 page.locator("button.nav-item[data-sec='settings']").click()
                 page.locator("#sec-settings.active").wait_for(state="visible", timeout=5000)
-                page.locator("#privacy-summary .kv-row").first.wait_for(state="visible", timeout=5000)
                 page.locator("#sec-settings button:has-text('Save Goals')").click()
+                page.locator("#advanced-settings-drawer summary").click()
+                page.locator("#privacy-summary .kv-row").first.wait_for(state="visible", timeout=5000)
                 page.locator("#sec-settings button:has-text('Review setup')").click()
                 page.locator("#onboarding-modal.show").wait_for(state="visible", timeout=5000)
                 page.locator("#onboarding-modal button:has-text('Skip')").click()
                 page.locator("#onboarding-modal").wait_for(state="hidden", timeout=5000)
 
-                # 7. Diagnostics section via status pill
+                # 7. App Health section via status pill
                 page.locator("#status-pill").click()
                 page.locator("#sec-diagnostics.active").wait_for(state="visible", timeout=5000)
                 page.locator("#diag-body .kv-row").first.wait_for(state="visible", timeout=5000)
@@ -225,12 +263,6 @@ class TestBrowserSmoke(unittest.TestCase):
                 self.assertNotEqual(initial_theme, flipped_theme)
                 page.locator("#theme-btn").click()
                 self.assertEqual(page.locator("html").get_attribute("data-theme"), initial_theme)
-
-                # 9. Quiz dialog (present on baseline phase-1-limits before Phase 2 removes quiz unlocks)
-                page.evaluate("() => openQuizModal('Google Chrome')")
-                page.locator("#quiz-modal.show").wait_for(state="visible", timeout=5000)
-                page.locator("#quiz-modal button:has-text('Close')").click()
-                page.locator("#quiz-modal").wait_for(state="hidden", timeout=3000)
             finally:
                 browser.close()
 

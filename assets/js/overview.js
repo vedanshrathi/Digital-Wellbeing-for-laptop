@@ -1,11 +1,16 @@
 // ── Health / Status Pill ──────────────────────────────────────────────────────
+const GOAL_RING_CIRCUM = 2 * Math.PI * 82;
+let homeBedtimeSchedule = null;
+let homeFocusTick = null;
+let homeFocusSession = null;
+
 async function updateHealth() {
   if (window.location.protocol === 'file:') {
     showOfflineBanner(true);
     const pill = document.getElementById('status-pill');
     const text = document.getElementById('status-text');
     pill.className = 'status-pill unavailable';
-    text.textContent = 'API offline';
+    text.textContent = 'App offline';
     document.getElementById('section-date').textContent = 'Preview mode · open http://127.0.0.1:5000';
     return;
   }
@@ -20,41 +25,42 @@ async function updateHealth() {
     limitWarning.textContent = h.limits_warning || '';
     limitWarning.hidden = !h.limits_warning;
     limitWarning.classList.toggle('show', Boolean(h.limits_warning));
-    document.getElementById('emergency-uses').textContent = 'Emergency exits today: ' + (h.emergency_uses_today || 0);
+    const emergEl = document.getElementById('emergency-uses');
+    if (emergEl) emergEl.textContent = 'Emergency exits today: ' + (h.emergency_uses_today || 0);
     pill.className = 'status-pill';
     if (h.tracking === 'active') {
       pill.classList.add('active');
-      text.textContent = 'Tracking active';
+      text.textContent = 'Tracking on';
     } else if (h.tracking === 'paused') {
       pill.classList.add('paused');
       text.textContent = 'Tracking paused';
     } else if (h.tracking === 'idle' || h.tracking === 'locked') {
       pill.classList.add('paused');
-      text.textContent = 'User ' + h.tracking;
+      text.textContent = h.tracking === 'locked' ? 'Screen locked' : 'Away';
     } else if (h.tracking === 'reconnecting') {
       pill.classList.add('reconnecting');
       text.textContent = 'Reconnecting…';
     } else {
       pill.classList.add('unavailable');
-      text.textContent = 'Tracker offline';
+      text.textContent = 'Tracker off';
     }
-    pauseBtn.textContent = h.paused ? 'Resume' : 'Pause 15m';
+    pauseBtn.textContent = h.paused ? 'Resume' : 'Pause tracking';
   } catch {
     showOfflineBanner(false);
     pill.className = 'status-pill unavailable';
-    text.textContent = 'API offline';
+    text.textContent = 'App offline';
   }
 }
 
-// ── Overview ──────────────────────────────────────────────────────────────────
+// ── Phone-Style Home ──────────────────────────────────────────────────────────
 async function loadOverview() {
   try {
-    const [apps, stats, alerts, hourly, analytics] = await Promise.all([
+    const [apps, stats, dailyRows, focusData, schedules] = await Promise.all([
       apiFetch('/today'),
       apiFetch('/stats'),
-      apiFetch('/alerts'),
-      apiFetch('/hourly'),
-      apiFetch('/analytics?days=7'),
+      apiFetch('/daily-totals?days=7'),
+      apiFetch('/focus'),
+      apiFetch('/schedules'),
     ]);
     todayUsageCache = apps;
 
@@ -63,67 +69,86 @@ async function loadOverview() {
     const goalPct = goalMins > 0 ? Math.round((usedMins / goalMins) * 100) : 0;
 
     animateMetric(document.getElementById('m-total'), usedMins, (v) => fmt(v));
-    document.getElementById('m-goal').textContent = goalMins > 0 ? `Goal: ${fmt(goalMins)} (${goalPct}%)` : 'No daily goal';
-    const goalFill = document.getElementById('m-goal-fill');
-    if (goalFill) {
-      goalFill.style.width = goalMins > 0 ? Math.min(100, goalPct) + '%' : '0%';
-      goalFill.classList.toggle('warn', goalPct >= 80 && goalPct < 100);
-      goalFill.classList.toggle('danger', goalPct >= 100);
+    document.getElementById('m-goal').textContent = goalMins > 0 ? `of ${fmt(goalMins)} goal (${goalPct}%)` : 'No daily goal set';
+
+    const remEl = document.getElementById('home-goal-remaining');
+    if (remEl) {
+      if (goalMins <= 0) remEl.textContent = `${stats.today.apps_used} apps used today`;
+      else if (usedMins >= goalMins) remEl.textContent = `Over goal by ${fmt(usedMins - goalMins)}`;
+      else remEl.textContent = `${fmt(goalMins - usedMins)} left today`;
     }
-    animateMetric(document.getElementById('m-focus'), stats.today.focus_minutes || 0, (v) => fmt(v));
-    document.getElementById('m-streak').textContent = `Streak: ${stats.week.streak_days || 0} day(s)`;
-    animateMetric(document.getElementById('m-exceeded'), stats.today.limits_exceeded || 0, (v) => String(Math.round(v)));
-    document.getElementById('m-exceeded-apps').textContent = stats.today.exceeded_apps.join(', ') || 'none';
-    animateMetric(document.getElementById('m-alerts'), stats.today.alerts_fired || 0, (v) => String(Math.round(v)));
-    document.getElementById('m-appcount').textContent = `${stats.today.apps_used} apps used`;
+    const prog = document.getElementById('home-goal-progress');
+    if (prog) {
+      const ratio = goalMins > 0 ? Math.min(1, usedMins / goalMins) : 0;
+      prog.style.strokeDasharray = String(GOAL_RING_CIRCUM);
+      prog.style.strokeDashoffset = String(GOAL_RING_CIRCUM * (1 - ratio));
+      prog.classList.toggle('warn', goalPct >= 80 && goalPct < 100);
+      prog.classList.toggle('danger', goalPct >= 100);
+    }
+
     document.getElementById('section-date').textContent =
       new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-    insightsCache = (analytics.insights && analytics.insights.length) ? analytics.insights : ['Keep tracking to unlock insights.'];
-    renderInsightBanner();
 
     lastTodayAppsCache = apps;
-    lastHourlyCache = hourly;
+    lastDailyTotalsCache = dailyRows || [];
     renderTodayApps(apps);
-    renderRing(apps);
-    renderAlerts(alerts);
-    renderHourly(hourly);
+    renderHomeWeeklyChart(lastDailyTotalsCache);
+    renderHomeFocusCard(focusData);
+    renderHomeBedtimeCard(schedules);
   } catch (e) {
     const offline = window.location.protocol === 'file:';
     document.getElementById('today-app-list').innerHTML = offline
-      ? '<div class="empty-state">Start the local server to see live app usage.</div>'
-      : `<div class="empty-state">Unable to load data: ${esc(e.message)}</div>`;
-    document.getElementById('ring-container').innerHTML = '<div class="empty-state">—</div>';
-    document.getElementById('alerts-list').innerHTML = '<div class="empty-state">No connection</div>';
-    document.getElementById('overview-insight').textContent = offline
-      ? 'Open http://127.0.0.1:5000 after starting the backend.'
-      : 'Waiting for local service…';
+      ? '<div class="empty-state">Start the app and open http://127.0.0.1:5000 to see today\'s screen time.</div>'
+      : `<div class="empty-state">Unable to load today's usage: ${esc(e.message)}</div>`;
   }
 }
 
 function renderTodayApps(apps) {
   const el = document.getElementById('today-app-list');
   if (!apps.length) {
-    el.innerHTML = '<div class="empty-state">No apps tracked yet today. Start tracker.py to begin.</div>';
+    el.innerHTML = '<div class="empty-state">No apps tracked yet today. Use any app on your PC and it will appear here.</div>';
     return;
   }
   const maxSecs = Math.max(...apps.map(a => a.seconds), 1);
-  el.innerHTML = apps.slice(0, 8).map(a => {
+  el.innerHTML = apps.slice(0, 7).map(a => {
     const color = getColor(a.app_name);
     const pct = (a.enabled && a.limit_mins > 0) ? Math.min(100, a.pct) : Math.min(100, Math.round((a.seconds / maxSecs) * 100));
-    const barColor = a.over_limit ? 'var(--danger)' : color;
-    const limText = (a.enabled && a.limit_mins > 0) ? `lim ${fmt(a.limit_mins)}` : 'no limit';
-    return `<div class="app-row clickable" role="button" tabindex="0" data-app="${esc(a.raw_name || a.app_name)}">
-      <div class="app-avatar" style="background:${color}22;color:${color}">${esc(abbr(a.app_name))}</div>
-      <div class="app-meta">
-        <div class="app-name-line">
-          <span class="app-name">${esc(a.app_name)}</span>
-          <span class="cat-tag">${esc(a.category)}</span>
+    const reached = Boolean(a.limit_reached);
+    const barColor = reached || a.over_limit ? 'var(--danger)' : color;
+    const rawName = a.raw_name || a.app_name;
+
+    let subText = 'No timer set';
+    let btnClass = 'btn btn-sm app-timer-btn';
+    let btnText = 'Set timer';
+    let btnAction = 'open-timer-sheet';
+    if (reached) {
+      subText = 'Reached · Resets at midnight';
+      btnClass = 'btn btn-sm app-timer-btn reached';
+      btnText = 'Reached';
+      btnAction = 'open-reached-info';
+    } else if (a.enabled && a.limit_mins > 0) {
+      const rem = a.remaining_mins !== null && a.remaining_mins !== undefined ? fmt(a.remaining_mins) : fmt(Math.max(0, a.limit_mins - a.minutes));
+      subText = `${rem} left of ${fmt(a.limit_mins)} timer`;
+      btnText = 'Edit timer';
+    }
+
+    return `<div class="home-app-row">
+      <button type="button" class="home-app-main" data-app-detail="${esc(rawName)}">
+        <div class="app-avatar" style="background:${color}22;color:${color}" aria-hidden="true">${esc(abbr(a.app_name))}</div>
+        <div class="app-meta">
+          <div class="app-name-line">
+            <span class="app-name">${esc(a.app_name)}</span>
+            <span class="cat-tag">${esc(a.category)}</span>
+          </div>
+          <div class="app-bar-track"><div class="app-bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
+          <div class="app-limit">${esc(subText)}</div>
         </div>
-        <div class="app-bar-track"><div class="app-bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
-      </div>
-      <div class="app-right">
-        <div class="app-time">${esc(a.formatted)}</div>
-        <div class="app-limit">${esc(limText)}</div>
+        <div class="app-right">
+          <div class="app-time">${esc(a.formatted)}</div>
+        </div>
+      </button>
+      <div class="home-app-side">
+        <button type="button" class="${btnClass}" data-action="${btnAction}" data-app="${esc(rawName)}">${esc(btnText)}</button>
       </div>
     </div>`;
   }).join('');
@@ -133,93 +158,183 @@ function renderTodayApps(apps) {
   const el = document.getElementById('today-app-list');
   if (!el) return;
   el.addEventListener('click', (evt) => {
-    const row = evt.target.closest('.app-row.clickable[data-app]');
-    if (row) openAppDetail(row.dataset.app);
-  });
-  el.addEventListener('keydown', (evt) => {
-    if (evt.key !== 'Enter') return;
-    const row = evt.target.closest('.app-row.clickable[data-app]');
-    if (row) openAppDetail(row.dataset.app);
+    const timerBtn = evt.target.closest('button[data-action="open-timer-sheet"], button[data-action="open-reached-info"]');
+    if (timerBtn) {
+      openTimerSheet(timerBtn.dataset.app);
+      return;
+    }
+    const detailBtn = evt.target.closest('button[data-app-detail]');
+    if (detailBtn) openAppDetail(detailBtn.dataset.appDetail);
   });
 })();
 
-function renderRing(apps) {
-  const el = document.getElementById('ring-container');
-  if (!apps.length) { el.innerHTML = '<div class="empty-state">No data yet</div>'; return; }
-  const top5 = apps.slice(0, 5);
-  const otherMins = apps.slice(5).reduce((s, a) => s + a.minutes, 0);
-  const labels = top5.map(a => a.app_name).concat(otherMins > 0 ? ['Other'] : []);
-  const values = top5.map(a => a.minutes).concat(otherMins > 0 ? [Math.round(otherMins * 10) / 10] : []);
-  const colors = labels.map((l, i) => i < top5.length ? getColor(l) : '#6b7280');
-  const total = values.reduce((s, v) => s + v, 0);
+function renderHomeWeeklyChart(rows) {
+  const canvas = document.getElementById('homeWeeklyChart');
+  const avgEl = document.getElementById('home-week-avg');
+  if (avgEl) {
+    const totalSecs = (rows || []).reduce((sum, r) => sum + (Number(r.total_seconds) || 0), 0);
+    const trackedDays = (rows || []).filter(r => (Number(r.total_seconds) || 0) > 0).length;
+    avgEl.textContent = trackedDays > 0 ? `Daily avg ${fmt((totalSecs / trackedDays) / 60)}` : 'No weekly data yet';
+  }
+  if (!canvas || !window.LocalCharts || !rows || !rows.length) return;
+  canvas.dataset.responsive = '1';
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const drawFn = () => window.LocalCharts.drawBar(
+    canvas,
+    rows.map(r => {
+      const dt = new Date(r.date + 'T12:00:00');
+      return Number.isNaN(dt.getTime()) ? r.date.slice(5) : dt.toLocaleDateString('en-US', { weekday: 'short' });
+    }),
+    rows.map(r => Math.round(r.total_minutes)),
+    (_v, _max, i) => rows[i] && rows[i].date === todayIso ? 'var(--accent)' : 'rgba(91,196,245,.72)'
+  );
+  drawFn();
+  window.LocalCharts.observeResize(canvas, drawFn);
+}
 
-  el.innerHTML = `<div class="ring-wrap">
-    <div class="ring-canvas-wrap">
-      <canvas id="ringChart" width="140" height="140" role="img" aria-label="Screen time by application"></canvas>
-      <div class="ring-center"><div class="ring-center-value" id="ring-center-val">${esc(fmt(total))}</div><div class="ring-center-label" id="ring-center-lbl">total</div></div>
-    </div>
-    <div class="ring-legend" id="ring-legend">${labels.map((l, i) =>
-      `<div class="legend-item" data-idx="${i}"><div class="legend-dot" style="background:${colors[i]}"></div><span class="legend-name">${esc(l)}</span><span class="legend-val">${esc(fmt(values[i]))}</span></div>`
-    ).join('')}</div>
-  </div>`;
+function renderHomeFocusCard(focusData) {
+  clearInterval(homeFocusTick);
+  homeFocusTick = null;
+  const session = focusData && focusData.active;
+  homeFocusSession = session || null;
+  const statusEl = document.getElementById('home-focus-status');
+  const toggleBtn = document.getElementById('home-focus-toggle');
+  const endBtn = document.getElementById('home-focus-end');
+  const todayMins = (focusData && focusData.today_focus_mins) || 0;
+  if (!statusEl || !toggleBtn || !endBtn) return;
 
-  const syncCenterAndLegend = (idx) => {
-    const valEl = document.getElementById('ring-center-val');
-    const lblEl = document.getElementById('ring-center-lbl');
-    if (valEl && lblEl) {
-      if (idx >= 0 && idx < labels.length) {
-        valEl.textContent = fmt(values[idx]);
-        lblEl.textContent = labels[idx].slice(0, 12);
-      } else {
-        valEl.textContent = fmt(total);
-        lblEl.textContent = 'total';
-      }
-    }
-    el.querySelectorAll('.legend-item').forEach((item, i) => {
-      item.classList.toggle('is-active', idx === i);
-      item.classList.toggle('is-dimmed', idx !== -1 && idx !== i);
-    });
+  if (!session) {
+    statusEl.textContent = `Off · ${fmt(todayMins)} focused today`;
+    toggleBtn.textContent = 'Start 25m';
+    toggleBtn.setAttribute('aria-pressed', 'false');
+    endBtn.hidden = true;
+    return;
+  }
+
+  const updateLabel = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    const clock = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    statusEl.textContent = session.paused_at ? `${clock} paused` : `${clock} remaining`;
   };
 
-  const canvas = document.getElementById('ringChart');
-  if (window.LocalCharts && canvas) {
-    window.LocalCharts.drawDoughnut(canvas, values, colors, { labels, onHover: syncCenterAndLegend });
-    el.querySelectorAll('.legend-item').forEach((item) => {
-      const idx = Number(item.dataset.idx);
-      item.addEventListener('pointerenter', () => {
-        if (canvas.__setHighlight) canvas.__setHighlight(idx);
-        syncCenterAndLegend(idx);
-      });
-      item.addEventListener('pointerleave', () => {
-        if (canvas.__setHighlight) canvas.__setHighlight(-1);
-        syncCenterAndLegend(-1);
-      });
-    });
+  if (session.paused_at) {
+    updateLabel(session.remaining_seconds);
+    toggleBtn.textContent = 'Resume';
+    toggleBtn.setAttribute('aria-pressed', 'true');
+    endBtn.hidden = false;
+  } else {
+    const deadline = Date.now() + (session.remaining_seconds * 1000);
+    const step = () => {
+      const rem = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      updateLabel(rem);
+      if (rem <= 0) {
+        clearInterval(homeFocusTick);
+        homeFocusTick = null;
+        loadOverview();
+      }
+    };
+    step();
+    if (!document.hidden) homeFocusTick = setInterval(step, 500);
+    toggleBtn.textContent = 'Pause';
+    toggleBtn.setAttribute('aria-pressed', 'true');
+    endBtn.hidden = false;
   }
 }
 
-function renderAlerts(alerts) {
-  const el = document.getElementById('alerts-list');
-  document.getElementById('alert-badge').textContent = `${alerts.length} today`;
-  if (!alerts.length) { el.innerHTML = '<div class="empty-state">No alerts fired today</div>'; return; }
-  el.innerHTML = alerts.slice(0, 8).map(a => {
-    const color = a.level === 'exceeded' ? 'var(--danger)' : 'var(--warn)';
-    const label = a.title || `${a.app_name} — ${a.level}`;
-    return `<div class="alert-item">
-      <div class="alert-icon" style="background:var(--bg3);color:${color}">${a.level === 'exceeded' ? '!' : 'i'}</div>
-      <div><div class="alert-title">${esc(label)}</div><div class="alert-time">${esc(a.fired_at)}</div></div>
-    </div>`;
-  }).join('');
+async function toggleHomeFocus() {
+  try {
+    if (!homeFocusSession) {
+      await apiFetch('/focus/start', {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'pomodoro', duration_mins: 25, label: 'Focus' })
+      });
+      toast('25m focus session started');
+    } else if (homeFocusSession.paused_at) {
+      await apiFetch(`/focus/${homeFocusSession.id}/resume`, { method: 'POST' });
+      toast('Focus resumed');
+    } else {
+      await apiFetch(`/focus/${homeFocusSession.id}/pause`, { method: 'POST' });
+      toast('Focus paused');
+    }
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function endHomeFocus() {
+  if (!homeFocusSession) return;
+  try {
+    await apiFetch(`/focus/${homeFocusSession.id}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ completed: false })
+    });
+    toast('Focus session ended');
+    await loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+
+function renderHomeBedtimeCard(schedules) {
+  const found = (schedules || []).find(s => s.schedule_type === 'wind_down') || null;
+  homeBedtimeSchedule = found;
+  const toggle = document.getElementById('home-bedtime-toggle');
+  const startIn = document.getElementById('home-bedtime-start');
+  const endIn = document.getElementById('home-bedtime-end');
+  const statusEl = document.getElementById('home-bedtime-status');
+  if (toggle) toggle.checked = Boolean(found && found.enabled);
+  if (startIn && found && found.start_time) startIn.value = found.start_time;
+  if (endIn && found && found.end_time) endIn.value = found.end_time;
+  if (statusEl) {
+    const startVal = (startIn && startIn.value) || '22:30';
+    const endVal = (endIn && endIn.value) || '07:00';
+    statusEl.textContent = (found && found.enabled)
+      ? `On · ${startVal} to ${endVal} (quiets reminders + 1 start notice)`
+      : `Off · ${startVal} to ${endVal} (quiets reminders & sends 1 notice when on)`;
+  }
+}
+
+async function saveHomeBedtime(overrideEnabled) {
+  const toggle = document.getElementById('home-bedtime-toggle');
+  const startIn = document.getElementById('home-bedtime-start');
+  const endIn = document.getElementById('home-bedtime-end');
+  const enabled = typeof overrideEnabled === 'boolean' ? overrideEnabled : Boolean(toggle && toggle.checked);
+  const startTime = (startIn && startIn.value) || '22:30';
+  const endTime = (endIn && endIn.value) || '07:00';
+  try {
+    if (homeBedtimeSchedule) {
+      homeBedtimeSchedule = await apiFetch(`/schedules/${homeBedtimeSchedule.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled, start_time: startTime, end_time: endTime }),
+      });
+    } else {
+      homeBedtimeSchedule = await apiFetch('/schedules', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Bedtime',
+          schedule_type: 'wind_down',
+          days_of_week: 'mon,tue,wed,thu,fri,sat,sun',
+          start_time: startTime,
+          end_time: endTime,
+          enabled,
+        }),
+      });
+    }
+    toast(enabled ? `Bedtime on (${startTime}–${endTime})` : 'Bedtime off');
+    await loadOverview();
+  } catch (e) {
+    if (toggle && homeBedtimeSchedule) toggle.checked = Boolean(homeBedtimeSchedule.enabled);
+    toast('Could not update Bedtime: ' + e.message, true);
+  }
 }
 
 function renderHourly(rows) {
   const nowHour = new Date().getHours();
   const displayed = rows.filter(r => r.hour <= nowHour);
-  document.getElementById('hourly-badge').textContent =
-    `Today · through ${fmtHour(nowHour)}`;
+  const badge = document.getElementById('hourly-badge');
+  if (badge) badge.textContent = `Today · through ${fmtHour(nowHour)}`;
   const summary = displayed.filter(r => r.seconds > 0)
     .map(r => `${fmtHour(r.hour)}: ${r.minutes} minutes`).join('; ');
-  document.getElementById('hourly-summary').textContent = summary || 'No activity recorded today.';
+  const sumEl = document.getElementById('hourly-summary');
+  if (sumEl) sumEl.textContent = summary || 'No activity recorded today.';
   const canvas = document.getElementById('hourlyChart');
   if (!canvas || !window.LocalCharts) return;
   canvas.dataset.responsive = '1';

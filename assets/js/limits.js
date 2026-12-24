@@ -17,12 +17,14 @@ async function loadLimits() {
         const cur = byId.get(a.app_id);
         cur.used_mins = a.minutes;
         cur.remaining_mins = a.remaining_mins;
+        cur.limit_reached = Boolean(cur.limit_reached || a.limit_reached);
         if (!cur.category) cur.category = a.category;
       } else {
         byId.set(a.app_id, {
           app_id: a.app_id, app_name: a.app_name, category: a.category,
           limit_mins: 0, enabled: false, enforcement_mode: 'notify',
-          used_mins: a.minutes, remaining_mins: null, is_new: true
+          used_mins: a.minutes, remaining_mins: null,
+          limit_reached: Boolean(a.limit_reached), is_new: true
         });
       }
     });
@@ -35,7 +37,7 @@ async function loadLimits() {
     setUnsaved(false);
     renderLimits();
   } catch (e) {
-    document.getElementById('limits-list').innerHTML = `<div class="empty-state">Failed to load limits: ${esc(e.message)}</div>`;
+    document.getElementById('limits-list').innerHTML = `<div class="empty-state">Failed to load timers: ${esc(e.message)}</div>`;
   }
 }
 
@@ -48,7 +50,7 @@ function renderLimits() {
   let list = limitApps.filter(l => (!q || l.app_name.toLowerCase().includes(q)) && (!cat || l.category === cat));
   list.sort((a, b) => sort === 'name' ? a.app_name.localeCompare(b.app_name) : (b.used_mins || 0) - (a.used_mins || 0));
 
-  if (!list.length) { el.innerHTML = '<div class="empty-state">No matching apps. Add one above!</div>'; return; }
+  if (!list.length) { el.innerHTML = '<div class="empty-state">No matching apps yet. Add an app above or open apps on your PC.</div>'; return; }
 
   el.innerHTML = list.map(l => {
     const idx = limitApps.indexOf(l);
@@ -56,8 +58,10 @@ function renderLimits() {
     const used = l.used_mins || 0;
     const lim = Number(l.limit_mins) || 0;
     const pct = (l.enabled && lim > 0) ? Math.min(100, Math.round((used / lim) * 100)) : 0;
-    const fillColor = pct >= 100 ? 'var(--danger)' : pct >= 80 ? 'var(--warn)' : 'var(--accent)';
-    const remText = (l.enabled && lim > 0) ? ` · ${fmt(Math.max(0, lim - used))} left (${pct}%)` : '';
+    const fillColor = (l.limit_reached || pct >= 100) ? 'var(--danger)' : pct >= 80 ? 'var(--warn)' : 'var(--accent)';
+    const remText = l.limit_reached
+      ? ' · Reached today (resets at midnight; emergency exit takes 60s in the limit window)'
+      : ((l.enabled && lim > 0) ? ` · ${fmt(Math.max(0, lim - used))} left (${pct}%)` : '');
     return `<div class="limit-item" data-app="${esc(l.app_name)}">
       <div class="app-avatar" style="background:${col}22;color:${col}">${esc(abbr(l.app_name))}</div>
       <div class="app-meta">
@@ -67,17 +71,17 @@ function renderLimits() {
       </div>
       <div class="limit-controls">
         ${[15, 30, 60, 120].map(p => `<button type="button" class="preset-btn ${lim === p && l.enabled ? 'selected' : ''}" data-idx="${idx}" data-preset="${p}">${p}</button>`).join('')}
-        <input class="limit-input" type="number" min="0" max="1440" value="${lim}" data-idx="${idx}" data-field="limit_mins" aria-label="Minutes limit for ${esc(l.app_name)}">
-        <select class="select" data-idx="${idx}" data-field="enforcement_mode" aria-label="Enforcement mode for ${esc(l.app_name)}">
-          ${[['notify','Remind me'],['wait','Make me wait'],['block','Block until midnight']].map(([v, lbl]) =>
+        <input class="limit-input" type="number" min="0" max="1440" value="${lim}" data-idx="${idx}" data-field="limit_mins" aria-label="Minutes timer for ${esc(l.app_name)}">
+        <select class="select" data-idx="${idx}" data-field="enforcement_mode" aria-label="When time is up for ${esc(l.app_name)}">
+          ${[['notify','Remind me'],['wait','Make me wait'],['block','Block']].map(([v, lbl]) =>
             `<option value="${v}" ${l.enforcement_mode===v?'selected':''}>${lbl}</option>`).join('')}
         </select>
-        <label class="toggle-switch" title="Enable limit">
+        <label class="toggle-switch" title="Enable timer">
           <input type="checkbox" ${l.enabled ? 'checked' : ''} data-idx="${idx}" data-field="enabled">
           <span class="toggle-track"></span><span class="toggle-thumb"></span>
         </label>
         <label><input type="checkbox" ${l.close_opt_in && l.enforcement_mode === 'block' ? 'checked' : ''} ${l.enforcement_mode !== 'block' ? 'disabled' : ''} data-idx="${idx}" data-field="close_opt_in"> Request window close</label>
-        ${l.is_new ? '' : `<button type="button" class="btn btn-danger btn-sm" data-remove-limit="${esc(l.app_id || l.app_name)}" title="Delete limit">Del</button>`}
+        ${l.is_new || l.limit_reached ? '' : `<button type="button" class="btn btn-danger btn-sm" data-remove-limit="${esc(l.app_id || l.app_name)}" title="Delete timer">Del</button>`}
       </div>
     </div>`;
   }).join('');
@@ -135,7 +139,7 @@ async function addNewLimit() {
       body: JSON.stringify([{ app_name: name, limit_mins: mins, enabled: true, enforcement_mode: mode }])
     });
     document.getElementById('new-app-name').value = '';
-    toast(`Added limit for ${name}`);
+    toast(`Timer added for ${name}`);
     await loadLimits();
   } catch (e) {
     toast('Add failed: ' + e.message, true);
@@ -153,20 +157,15 @@ async function saveLimits() {
   try {
     const res = await apiFetch('/limits', { method: 'POST', body: JSON.stringify(payload) });
     setUnsaved(false);
-    toast(`Saved ${res.count} limit(s)`);
+    toast(res.policy_notice || `Saved ${res.count} timer(s)`);
     await loadLimits();
   } catch (e) {
-    if (e.status === 423 && e.data && e.data.quiz_required) {
-      toast(e.message, true);
-      openQuizModal(e.data.app_name || 'App');
-      return;
-    }
     toast('Save failed: ' + e.message, true);
   }
 }
 
 async function removeLimit(name) {
-  if (!confirm(`Delete limit for ${name}?`)) return;
+  if (!confirm(`Remove timer for ${name}?`)) return;
   try {
     await apiFetch('/limits/' + encodeURIComponent(name), { method: 'DELETE' });
     const row = [...document.querySelectorAll('#limits-list .limit-item')].find(el => el.dataset.app === name);
@@ -174,30 +173,9 @@ async function removeLimit(name) {
       row.classList.add('removing');
       await new Promise(r => setTimeout(r, 250));
     }
-    toast(`Deleted limit for ${name}`);
+    toast(`Removed timer for ${name}`);
     await loadLimits();
   } catch (e) {
-    if (e.status === 423 && e.data && e.data.quiz_required) {
-      toast(e.message, true);
-      openQuizModal(e.data.app_name || name);
-      return;
-    }
-    toast('Delete failed: ' + e.message, true);
-  }
-}
-
-async function snoozeLimit(name) {
-  try {
-    const res = await apiFetch('/limits/' + encodeURIComponent(name) + '/snooze', {
-      method: 'POST', body: JSON.stringify({ minutes: 5 })
-    });
-    toast(`Snoozed ${name} (${res.snooze_count}/${res.daily_limit} today)`);
-  } catch (e) {
-    if (e.status === 423 && e.data && e.data.quiz_required) {
-      toast(e.message, true);
-      openQuizModal(e.data.app_name || name);
-      return;
-    }
     toast(e.message, true);
   }
 }

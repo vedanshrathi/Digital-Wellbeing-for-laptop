@@ -24,8 +24,13 @@ async function loadAnalytics(useCustomDates = undefined) {
   if (catElPre && !catElPre.children.length) catElPre.innerHTML = skeletonRows(3);
   if (appElPre && !appElPre.children.length) appElPre.innerHTML = skeletonRows(4);
   try {
-    const data = await apiFetch(`/analytics?${query}`);
+    const [data, hourly] = await Promise.all([
+      apiFetch(`/analytics?${query}`),
+      apiFetch('/hourly'),
+    ]);
     if (requestId !== analyticsRequest) return;
+    lastHourlyCache = hourly;
+    renderHourly(hourly);
     const heatEnd = data.end;
     const heatStart = new Date(Math.max(Date.parse(data.start), Date.parse(heatEnd) - 13 * 86400000)).toISOString().slice(0, 10);
     const grid = await apiFetch(`/heatmap?start=${heatStart}&end=${heatEnd}`);
@@ -108,7 +113,7 @@ async function loadCategorySettings() {
     const [limits, rules] = await Promise.all([apiFetch('/category-limits'), apiFetch('/category-rules')]);
     const limitsEl = document.getElementById('category-limits-list');
     limitsEl.innerHTML = limits.length ? limits.map(l => `<div class="kv-row">
-      <span>${esc(l.category)} · ${esc(l.level || 'notify')} · ${l.used_minutes} / ${l.limit_mins} min today ${l.over_limit ? '· over budget' : ''}</span>
+      <span>${esc(l.category)} · ${esc(({notify:'Remind me',wait:'Make me wait',block:'Block'})[l.level] || 'Remind me')} · ${l.used_minutes} / ${l.limit_mins} min today ${l.over_limit ? '· Reached (resets at midnight)' : ''}</span>
       <span><button class="btn btn-sm" data-toggle="${esc(l.category)}">${l.enabled ? 'On' : 'Off'}</button>
       <button class="btn btn-danger btn-sm" data-remove="${esc(l.category)}">Remove</button></span></div>`).join('')
       : '<div class="empty-state">No category budgets</div>';

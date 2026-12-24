@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Digital Wellbeing — Screen Time &amp; Focus Dashboard</title>
+<title>Digital Wellbeing — Screen Time &amp; App Timers</title>
 <link rel="stylesheet" href="assets/motion.css">
 <link rel="stylesheet" href="assets/dashboard.css">
 <script defer src="assets/charts.js"></script>
@@ -33,14 +33,13 @@
     </div>
     <nav class="nav" id="sidebar-nav">
       <div class="nav-indicator" id="nav-indicator" aria-hidden="true"></div>
-      <button class="nav-item active" data-sec="overview"><span class="nav-icon" aria-hidden="true">◈</span> Overview</button>
-      <button class="nav-item" data-sec="analytics"><span class="nav-icon" aria-hidden="true">▤</span> Analytics</button>
-      <button class="nav-item" data-sec="focus"><span class="nav-icon" aria-hidden="true">◉</span> Focus</button>
-      <button class="nav-item" data-sec="limits"><span class="nav-icon" aria-hidden="true">◎</span> Limits</button>
+      <button class="nav-item active" data-sec="overview"><span class="nav-icon" aria-hidden="true">◈</span> Home</button>
+      <button class="nav-item" data-sec="analytics"><span class="nav-icon" aria-hidden="true">▤</span> Stats</button>
+      <button class="nav-item" data-sec="limits"><span class="nav-icon" aria-hidden="true">◎</span> App Timers</button>
       <button class="nav-item" data-sec="settings"><span class="nav-icon" aria-hidden="true">⚙</span> Settings</button>
     </nav>
     <div class="sidebar-footer">
-      <button class="status-pill unavailable" id="status-pill" data-sec="diagnostics" title="View system health">
+      <button class="status-pill unavailable" id="status-pill" data-sec="diagnostics" title="View app health">
         <span class="pulse" aria-hidden="true"></span>
         <span id="status-text" aria-live="polite">Checking…</span>
       </button>
@@ -54,12 +53,11 @@
   <main class="main" id="main-content" tabindex="-1">
     <header class="topbar">
       <div class="topbar-left">
-        <h1 id="section-title" tabindex="-1">Overview</h1>
+        <h1 id="section-title" tabindex="-1">Home</h1>
         <p id="section-date">Connecting…</p>
       </div>
       <div class="topbar-right">
-        <button class="btn btn-warn" id="pause-toggle-btn" data-action="quick-pause">Pause 15m</button>
-        <button class="btn btn-accent" data-sec="focus">Start Focus</button>
+        <button class="btn btn-warn" id="pause-toggle-btn" data-action="quick-pause">Pause tracking</button>
         <button class="btn" data-action="refresh" aria-label="Refresh current view" title="Refresh">↻</button>
         <div class="dropdown-wrap" id="export-dropdown">
           <button class="btn" data-action="toggle-export-menu" aria-haspopup="menu" aria-expanded="false">Export ▾</button>
@@ -75,60 +73,88 @@
       <div class="offline-banner" id="offline-banner" role="alert"></div>
       <div class="offline-banner" id="limits-warning" role="alert" hidden></div>
 
-      <!-- OVERVIEW -->
-      <section class="section active" id="sec-overview" aria-label="Today's overview">
-        <div class="metrics-row">
-          <div class="metric-card clickable reveal" style="--card-accent:var(--accent2);--stagger:0" role="button" tabindex="0" data-sec="analytics">
-            <div class="metric-label">Screen Time <span class="metric-hint">Analytics →</span></div>
-            <div class="metric-value" id="m-total">—</div>
-            <div class="metric-change" id="m-goal" data-sec="settings" title="Click to edit goal">Goal: —</div>
-            <div class="goal-track"><div class="goal-fill" id="m-goal-fill"></div></div>
+      <!-- PHONE-STYLE HOME -->
+      <section class="section active" id="sec-overview" aria-label="Today's home summary">
+        <div class="home-hero">
+          <div class="card home-goal-card reveal" style="--stagger:0">
+            <div class="card-header" style="width:100%;margin-bottom:4px">
+              <span class="card-title">Today's Screen Time</span>
+              <button type="button" class="btn btn-sm" data-sec="settings">Daily goal</button>
+            </div>
+            <div class="goal-ring-wrap">
+              <svg class="goal-ring-svg" id="home-goal-svg" viewBox="0 0 196 196" aria-hidden="true">
+                <circle class="goal-ring-track" cx="98" cy="98" r="82"></circle>
+                <circle class="goal-ring-progress" id="home-goal-progress" cx="98" cy="98" r="82" stroke-dasharray="515.22" stroke-dashoffset="515.22"></circle>
+              </svg>
+              <div class="goal-ring-center">
+                <div class="goal-ring-value" id="m-total">—</div>
+                <div class="goal-ring-sub" id="m-goal">Loading…</div>
+                <div class="goal-ring-rem" id="home-goal-remaining"></div>
+              </div>
+            </div>
           </div>
-          <div class="metric-card clickable reveal" style="--card-accent:var(--accent);--stagger:1" role="button" tabindex="0" data-sec="focus">
-            <div class="metric-label">Focus Time <span class="metric-hint">Focus →</span></div>
-            <div class="metric-value" id="m-focus">—</div>
-            <div class="metric-change" id="m-streak">Streak: —</div>
-          </div>
-          <div class="metric-card clickable reveal" style="--card-accent:var(--danger);--stagger:2" role="button" tabindex="0" data-sec="limits">
-            <div class="metric-label">Limits Exceeded <span class="metric-hint">Limits →</span></div>
-            <div class="metric-value" id="m-exceeded">—</div>
-            <div class="metric-change" id="m-exceeded-apps">—</div>
-          </div>
-          <div class="metric-card clickable reveal" style="--card-accent:var(--purple);--stagger:3" role="button" tabindex="0" data-action="jump-alerts">
-            <div class="metric-label">Alerts Fired <span class="metric-hint">Jump ↓</span></div>
-            <div class="metric-value" id="m-alerts">—</div>
-            <div class="metric-change" id="m-appcount">— apps used</div>
+
+          <div class="home-modes">
+            <div class="card home-mode-card reveal" style="--stagger:1">
+              <div class="home-mode-head">
+                <div>
+                  <div class="home-mode-title">Focus</div>
+                  <div class="home-mode-sub" id="home-focus-status">Off · 0m focused today</div>
+                </div>
+                <button type="button" class="btn btn-sm" data-sec="focus">Full timer →</button>
+              </div>
+              <div class="home-mode-actions">
+                <button type="button" class="btn btn-accent btn-sm" id="home-focus-toggle" data-action="home-focus-toggle" aria-pressed="false">Start 25m</button>
+                <button type="button" class="btn btn-danger btn-sm" id="home-focus-end" data-action="home-focus-end" hidden>End</button>
+              </div>
+            </div>
+
+            <div class="card home-mode-card reveal" style="--stagger:2">
+              <div class="home-mode-head">
+                <div>
+                  <div class="home-mode-title">Bedtime</div>
+                  <div class="home-mode-sub" id="home-bedtime-status">Off · Quiets reminders &amp; sends one start notice</div>
+                </div>
+                <label class="toggle-switch" title="Toggle bedtime quiet hours">
+                  <input type="checkbox" id="home-bedtime-toggle" aria-label="Enable bedtime quiet hours">
+                  <span class="toggle-track"></span><span class="toggle-thumb"></span>
+                </label>
+              </div>
+              <div class="bedtime-times">
+                <label for="home-bedtime-start" class="alert-time">From</label>
+                <input class="input input-mono" id="home-bedtime-start" type="time" value="22:30" aria-label="Bedtime start time">
+                <label for="home-bedtime-end" class="alert-time">To</label>
+                <input class="input input-mono" id="home-bedtime-end" type="time" value="07:00" aria-label="Bedtime end time">
+                <button type="button" class="btn btn-sm" id="home-bedtime-save" data-action="bedtime-save-times">Save times</button>
+              </div>
+            </div>
           </div>
         </div>
-
-        <button class="insight-banner reveal" style="--stagger:4" id="overview-insight" data-action="cycle-insight" title="Click for next insight">Loading recent insights…</button>
 
         <div class="grid3">
-          <div class="card reveal" style="--stagger:5">
-            <div class="card-header"><span class="card-title">Top Applications</span></div>
-            <div id="today-app-list"><div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line full"></div></div></div><div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line short"></div><div class="skeleton skeleton-line full"></div></div></div></div>
+          <div class="card reveal" style="--stagger:3">
+            <div class="card-header">
+              <span class="card-title">Top Apps Today</span>
+              <button type="button" class="btn btn-sm" data-sec="limits">All timers →</button>
+            </div>
+            <div id="today-app-list"><div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line full"></div></div></div></div>
           </div>
-          <div class="card reveal" style="--stagger:6">
-            <div class="card-header"><span class="card-title">Breakdown</span></div>
-            <div id="ring-container"><div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div></div></div>
-          </div>
-        </div>
 
-        <div class="grid2">
-          <div class="card reveal" id="alerts-card" style="--stagger:7">
-            <div class="card-header"><span class="card-title">Recent Alerts</span><span class="card-badge" id="alert-badge">0</span></div>
-            <div id="alerts-list"><div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div></div></div>
-          </div>
-          <div class="card reveal" style="--stagger:8">
-            <div class="card-header"><span class="card-title">Hourly Activity</span><span class="card-badge" id="hourly-badge">Today</span></div>
-            <div class="chart-wrap-sm"><canvas id="hourlyChart" role="img" aria-label="Today's hourly activity" aria-describedby="hourly-summary"></canvas></div>
-            <p class="sr-only" id="hourly-summary"></p>
+          <div class="card reveal" style="--stagger:4">
+            <div class="card-header">
+              <span class="card-title">This Week</span>
+              <span class="card-badge" id="home-week-avg">—</span>
+            </div>
+            <div class="chart-wrap-sm"><canvas id="homeWeeklyChart" role="img" aria-label="Screen time for the past 7 days"></canvas></div>
+            <div class="card-footer-link">
+              <button type="button" class="btn btn-sm" data-sec="analytics">Detailed stats →</button>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- ANALYTICS & HEATMAP -->
-      <section class="section" id="sec-analytics" aria-label="Analytics and heatmap">
+      <!-- STATS & HEATMAP -->
+      <section class="section" id="sec-analytics" aria-label="Stats and heatmap">
         <div class="controls-bar">
           <label for="range-select" class="kv-key">Range:</label>
           <select class="select" id="range-select">
@@ -148,52 +174,62 @@
           <div class="week-stat reveal" style="--stagger:2"><div class="week-stat-val" id="w-streak" style="color:var(--accent)">—</div><div class="week-stat-label">Current goal streak</div></div>
         </div>
 
-        <div class="card reveal" style="--stagger:3">
-          <div class="card-header"><span class="card-title">Daily Trend</span><span class="card-badge" id="trend-badge">7 days</span></div>
-          <div class="chart-wrap"><canvas id="dayChart" role="img" aria-label="Daily screen time trend"></canvas></div>
+        <div class="grid2">
+          <div class="card reveal" style="--stagger:3">
+            <div class="card-header"><span class="card-title">Daily Trend</span><span class="card-badge" id="trend-badge">7 days</span></div>
+            <div class="chart-wrap"><canvas id="dayChart" role="img" aria-label="Daily screen time trend"></canvas></div>
+          </div>
+          <div class="card reveal" style="--stagger:4">
+            <div class="card-header"><span class="card-title">Today by Hour</span><span class="card-badge" id="hourly-badge">Today</span></div>
+            <div class="chart-wrap"><canvas id="hourlyChart" role="img" aria-label="Today's hourly activity" aria-describedby="hourly-summary"></canvas></div>
+            <p class="sr-only" id="hourly-summary"></p>
+          </div>
         </div>
 
         <div class="grid2">
-          <div class="card reveal" style="--stagger:4">
+          <div class="card reveal" style="--stagger:5">
             <div class="card-header"><span class="card-title">Categories</span><span class="card-badge">Selected range</span></div>
             <div id="cat-list"></div>
           </div>
-          <div class="card reveal" style="--stagger:5">
+          <div class="card reveal" style="--stagger:6">
             <div class="card-header"><span class="card-title">Top Apps</span><span class="card-badge" id="apps-range-badge">7 days</span></div>
             <div id="week-app-list"></div>
           </div>
         </div>
 
-        <div class="card reveal" style="--stagger:6">
+        <div class="card reveal" style="--stagger:7">
           <div class="card-header"><span class="card-title">Insights</span><span class="card-badge">Selected range</span></div>
           <div id="insights-list"><div class="empty-state">Loading…</div></div>
         </div>
 
-        <div class="card reveal" style="--stagger:7">
-          <div class="card-header"><span class="card-title">Actual Hourly Heatmap</span><span class="card-badge" id="heatmap-range-badge">Latest 14 days in range</span></div>
+        <div class="card reveal" style="--stagger:8">
+          <div class="card-header"><span class="card-title">Hourly Heatmap</span><span class="card-badge" id="heatmap-range-badge">Latest 14 days in range</span></div>
           <div class="heatmap-container" id="heatmap-grid"><div class="empty-state">Loading…</div></div>
         </div>
-        <div class="card">
-          <div class="card-header"><span class="card-title">Category settings</span><span class="card-badge">Local only</span></div>
-          <p class="alert-time">Category budgets show today's usage. App categories set individually take priority over matching rules. Longer matching rules take priority.</p>
-          <form class="controls-bar" id="category-limit-form">
-            <input class="input" id="category-limit-name" placeholder="Category name" aria-label="Category budget name" maxlength="40" required>
-            <select class="select" id="category-limit-level" aria-label="Category limit action"><option value="notify">Remind me</option><option value="wait">Make me wait</option><option value="block">Block until midnight</option></select>
-            <input class="input input-mono" id="category-limit-mins" type="number" min="1" max="1440" value="60" aria-label="Daily category budget in minutes" required>
-            <button class="btn btn-accent btn-sm" type="submit">Save budget</button>
-          </form>
-          <div id="category-limits-list"></div>
-          <form class="controls-bar" id="category-rule-form" style="margin-top:16px">
-            <input class="input" id="category-rule-pattern" placeholder="App name contains" aria-label="App name pattern" maxlength="120" required>
-            <input class="input" id="category-rule-name" placeholder="Category name" aria-label="Rule category" maxlength="40" required>
-            <button class="btn btn-accent btn-sm" type="submit">Save rule</button>
-          </form>
-          <div id="category-rules-list"></div>
-        </div>
+
+        <details class="advanced-drawer">
+          <summary>Category budgets &amp; rules</summary>
+          <div class="advanced-drawer-body">
+            <p class="alert-time">Category budgets show today's usage. App categories set individually take priority over matching rules. Longer matching rules take priority.</p>
+            <form class="controls-bar" id="category-limit-form">
+              <input class="input" id="category-limit-name" placeholder="Category name" aria-label="Category budget name" maxlength="40" required>
+              <select class="select" id="category-limit-level" aria-label="When time is up"><option value="notify">Remind me</option><option value="wait">Make me wait</option><option value="block">Block</option></select>
+              <input class="input input-mono" id="category-limit-mins" type="number" min="1" max="1440" value="60" aria-label="Daily category budget in minutes" required>
+              <button class="btn btn-accent btn-sm" type="submit">Save budget</button>
+            </form>
+            <div id="category-limits-list"></div>
+            <form class="controls-bar" id="category-rule-form" style="margin-top:16px">
+              <input class="input" id="category-rule-pattern" placeholder="App name contains" aria-label="App name pattern" maxlength="120" required>
+              <input class="input" id="category-rule-name" placeholder="Category name" aria-label="Rule category" maxlength="40" required>
+              <button class="btn btn-accent btn-sm" type="submit">Save rule</button>
+            </form>
+            <div id="category-rules-list"></div>
+          </div>
+        </details>
       </section>
 
-      <!-- FOCUS MODE -->
-      <section class="section" id="sec-focus" aria-label="Focus Mode">
+      <!-- FOCUS TIMER -->
+      <section class="section" id="sec-focus" aria-label="Focus Timer">
         <div class="grid2">
           <div class="card">
             <div class="card-header"><span class="card-title">Focus Timer</span><span class="card-badge" id="focus-state-badge">Ready</span></div>
@@ -240,81 +276,86 @@
           </div>
         </div>
 
-        <div class="grid2">
-          <div class="card">
-            <div class="card-header"><span class="card-title">Break Reminders</span><span class="card-badge">Active time only</span></div>
-            <div class="kv-row">
-              <label for="br-enabled" class="kv-key">Enable break reminders</label>
-              <input type="checkbox" id="br-enabled" checked>
-            </div>
-            <div class="kv-row">
-              <label for="br-eye" class="kv-key">Eye rest interval (min, 0 = off)</label>
-              <input class="input input-mono" id="br-eye" type="number" min="0" max="240" value="20" style="width:76px">
-            </div>
-            <div class="kv-row">
-              <label for="br-stretch" class="kv-key">Stretch interval (min, 0 = off)</label>
-              <input class="input input-mono" id="br-stretch" type="number" min="0" max="240" value="45" style="width:76px">
-            </div>
-            <div class="kv-row">
-              <label for="br-hydrate" class="kv-key">Hydration interval (min, 0 = off)</label>
-              <input class="input input-mono" id="br-hydrate" type="number" min="0" max="240" value="60" style="width:76px">
-            </div>
-            <div class="kv-row">
-              <label for="focus-distractors" class="kv-key">Focus distraction apps</label>
-              <input class="input" id="focus-distractors" placeholder="e.g. discord, spotify" style="width:180px">
-            </div>
-            <p class="alert-time">During work sessions, listed apps trigger gentle reminders. Protected apps are always exempt.</p>
-            <div style="margin-top:12px"><button class="btn btn-accent btn-sm" data-action="save-breaks">Save Focus &amp; Break Settings</button></div>
-          </div>
+        <details class="advanced-drawer">
+          <summary>Break reminders &amp; custom schedules</summary>
+          <div class="advanced-drawer-body">
+            <div class="grid2">
+              <div class="card">
+                <div class="card-header"><span class="card-title">Break Reminders</span><span class="card-badge">Active time only</span></div>
+                <div class="kv-row">
+                  <label for="br-enabled" class="kv-key">Enable break reminders</label>
+                  <input type="checkbox" id="br-enabled" checked>
+                </div>
+                <div class="kv-row">
+                  <label for="br-eye" class="kv-key">Eye rest interval (min, 0 = off)</label>
+                  <input class="input input-mono" id="br-eye" type="number" min="0" max="240" value="20" style="width:76px">
+                </div>
+                <div class="kv-row">
+                  <label for="br-stretch" class="kv-key">Stretch interval (min, 0 = off)</label>
+                  <input class="input input-mono" id="br-stretch" type="number" min="0" max="240" value="45" style="width:76px">
+                </div>
+                <div class="kv-row">
+                  <label for="br-hydrate" class="kv-key">Hydration interval (min, 0 = off)</label>
+                  <input class="input input-mono" id="br-hydrate" type="number" min="0" max="240" value="60" style="width:76px">
+                </div>
+                <div class="kv-row">
+                  <label for="focus-distractors" class="kv-key">Focus distraction apps</label>
+                  <input class="input" id="focus-distractors" placeholder="e.g. Code, Steam" style="width:180px">
+                </div>
+                <p class="alert-time">During focus sessions, listed apps trigger reminders. Protected apps are always exempt.</p>
+                <div style="margin-top:12px"><button class="btn btn-accent btn-sm" data-action="save-breaks">Save Focus &amp; Break Settings</button></div>
+              </div>
 
-          <div class="card">
-            <div class="card-header"><span class="card-title">Schedules &amp; Quiet Hours</span><span class="card-badge">Auto-active</span></div>
-            <div class="controls-bar">
-              <input class="input" id="sched-name" placeholder="Name (e.g. Weekend Chrome)" style="flex:1;min-width:130px">
-              <select class="select" id="sched-type" aria-label="Schedule type">
-                <option value="work_focus">Work focus</option>
-                <option value="break">Break</option>
-                <option value="wind_down">Wind-down</option>
-                <option value="weekday_limit">Weekday limit</option>
-                <option value="weekend_limit">Weekend limit</option>
-              </select>
+              <div class="card">
+                <div class="card-header"><span class="card-title">Schedules &amp; Quiet Hours</span><span class="card-badge">Auto-active</span></div>
+                <div class="controls-bar">
+                  <input class="input" id="sched-name" placeholder="Name (e.g. Work Focus)" style="flex:1;min-width:130px">
+                  <select class="select" id="sched-type" aria-label="Schedule type">
+                    <option value="work_focus">Work focus</option>
+                    <option value="break">Break</option>
+                    <option value="wind_down">Bedtime</option>
+                    <option value="weekday_limit">Weekday timer</option>
+                    <option value="weekend_limit">Weekend timer</option>
+                  </select>
+                </div>
+                <div class="controls-bar">
+                  <input class="input input-mono" id="sched-start" type="time" value="09:00" aria-label="Schedule start time">
+                  <input class="input input-mono" id="sched-end" type="time" value="12:00" aria-label="Schedule end time">
+                  <input class="input input-mono" id="sched-days" value="mon,tue,wed,thu,fri" style="width:140px" aria-label="Days of week">
+                  <button class="btn btn-accent btn-sm" data-action="add-schedule">Add</button>
+                </div>
+                <div class="controls-bar" id="sched-limit-fields" hidden>
+                  <input class="input" id="sched-app" placeholder="App process name" aria-label="Scheduled app name">
+                  <input class="input input-mono" id="sched-limit" type="number" min="0" max="1440" value="60" aria-label="Scheduled daily limit in minutes">
+                  <select class="select" id="sched-level" aria-label="When time is up"><option value="notify">Remind me</option><option value="wait">Make me wait</option><option value="block">Block</option></select>
+                </div>
+                <p class="alert-time">Bedtime quiets reminders and sends one start notice. Limit schedules override the app's daily limit during the selected window.</p>
+                <div id="schedules-list"><div class="empty-state">Loading…</div></div>
+              </div>
             </div>
-            <div class="controls-bar">
-              <input class="input input-mono" id="sched-start" type="time" value="09:00" aria-label="Schedule start time">
-              <input class="input input-mono" id="sched-end" type="time" value="12:00" aria-label="Schedule end time">
-              <input class="input input-mono" id="sched-days" value="mon,tue,wed,thu,fri" style="width:140px" aria-label="Days of week">
-              <button class="btn btn-accent btn-sm" data-action="add-schedule">Add</button>
-            </div>
-            <div class="controls-bar" id="sched-limit-fields" hidden>
-              <input class="input" id="sched-app" placeholder="App process name" aria-label="Scheduled app name">
-              <input class="input input-mono" id="sched-limit" type="number" min="0" max="1440" value="60" aria-label="Scheduled daily limit in minutes">
-              <select class="select" id="sched-level" aria-label="Scheduled limit action"><option value="notify">Remind me</option><option value="wait">Make me wait</option><option value="block">Block until midnight</option></select>
-            </div>
-            <p class="alert-time">Focus and break schedules send reminders. Limit schedules override the app's daily limit during the selected window. Overnight windows use the start day.</p>
-            <div id="schedules-list"><div class="empty-state">Loading…</div></div>
           </div>
-        </div>
+        </details>
       </section>
 
-      <!-- LIMITS -->
-      <section class="section" id="sec-limits" aria-label="App time limits">
+      <!-- APP TIMERS -->
+      <section class="section" id="sec-limits" aria-label="App timers">
         <div class="card reveal" style="--stagger:0">
           <div class="card-header">
-            <span class="card-title">App Limits &amp; Safe Enforcement</span>
-            <span class="card-badge">Default: Notify only</span>
+            <span class="card-title">App Timers</span>
+            <span class="card-badge">Default: Remind me</span>
           </div>
 
-          <p class="alert-time">Reached limits stay in effect until midnight. Weaker changes apply tomorrow. Window close is optional and only used with Block.</p>
+          <p class="alert-time">Reached timers stay in effect today and reset at midnight (12:00 AM). Weaker edits take effect tomorrow. Switch back to a reached app to use the 60-second emergency exit if urgent.</p>
           <p class="alert-time" id="emergency-uses">Emergency exits today: 0</p>
           <div class="unsaved-bar" id="unsaved-bar">
-            <span>You have unsaved limit changes.</span>
+            <span>You have unsaved timer changes.</span>
             <button class="btn btn-accent btn-sm" data-action="save-limits">Save Now</button>
           </div>
 
           <div class="controls-bar">
             <input class="input" id="limit-search" placeholder="Search apps…" style="min-width:170px">
             <select class="select" id="limit-sort">
-              <option value="usage">Sort: Usage</option>
+              <option value="usage">Sort: Most used</option>
               <option value="name">Sort: Name</option>
             </select>
             <select class="select" id="limit-cat-filter">
@@ -323,12 +364,12 @@
           </div>
 
           <div class="controls-bar" style="padding:10px;background:var(--bg3);border-radius:10px">
-            <input class="input" id="new-app-name" placeholder="Add app before tracked (e.g. discord)" maxlength="120">
-            <input class="input input-mono" id="new-app-mins" type="number" min="0" max="1440" value="60" style="width:82px" aria-label="Limit minutes">
-            <select class="select" id="new-app-mode" aria-label="Enforcement mode">
+            <input class="input" id="new-app-name" placeholder="Add app name (e.g. notepad)" maxlength="120">
+            <input class="input input-mono" id="new-app-mins" type="number" min="0" max="1440" value="60" style="width:82px" aria-label="Timer minutes">
+            <select class="select" id="new-app-mode" aria-label="When time is up">
               <option value="notify">Remind me</option>
               <option value="wait">Make me wait</option>
-              <option value="block">Block until midnight</option>
+              <option value="block">Block</option>
             </select>
             <button class="btn btn-accent btn-sm" data-action="add-limit">Add Limit</button>
           </div>
@@ -342,102 +383,113 @@
         </div>
       </section>
 
-      <!-- SETTINGS & PRIVACY -->
-      <section class="section" id="sec-settings" aria-label="Privacy and Settings">
-        <div class="grid2">
-          <div class="card reveal" style="--stagger:0">
-            <div class="card-header"><span class="card-title">Tracking &amp; Goals</span><span class="card-badge">Local only</span></div>
-            <div class="kv-row">
-              <label for="goal-screen" class="kv-key">Daily screen-time goal (min)</label>
-              <input class="input input-mono" id="goal-screen" type="number" min="0" max="1440" style="width:90px">
-            </div>
-            <div class="kv-row">
-              <label for="goal-focus" class="kv-key">Daily focus goal (min)</label>
-              <input class="input input-mono" id="goal-focus" type="number" min="0" max="1440" style="width:90px">
-            </div>
-            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn btn-accent btn-sm" data-action="save-goals">Save Goals</button>
-              <button class="btn btn-sm" data-sec="diagnostics">View Diagnostics →</button>
-              <button class="btn btn-sm" data-action="toggle-theme">Toggle appearance</button>
-              <button class="btn btn-sm" data-action="open-setup">Review setup</button>
-            </div>
-            <div class="card-header" style="margin-top:20px"><span class="card-title">Windows startup</span></div>
-            <div id="startup-setting" hidden>
-              <label class="kv-row" for="startup-enabled">
-                <span><span class="kv-key">Start when I sign in</span><br><span class="alert-time">For this Windows account only.</span></span>
-                <input type="checkbox" id="startup-enabled">
-              </label>
-              <div id="startup-status" class="alert-time" aria-live="polite"></div>
-            </div>
-            <div id="startup-unavailable" class="alert-time">Login startup controls are available in the Windows desktop app.</div>
-
-            <div class="card-header" style="margin-top:20px"><span class="card-title">Limit window</span></div>
-            <label class="kv-row" for="limit-quiz-enabled"><span>Offer a three-question offline quiz in limit windows</span>
-              <input type="checkbox" id="limit-quiz-enabled"></label>
-            <div class="card-header" style="margin-top:20px"><span class="card-title">Quiz privacy</span></div>
-            <label class="kv-row" for="online-quizzes-enabled">
-              <span><span class="kv-key">Use online quiz questions</span><br><span class="alert-time">Off by default. When on, checks Google News and downloads headlines only after you start a quiz.</span></span>
-              <input type="checkbox" id="online-quizzes-enabled">
-            </label>
-            <div id="gemini-quiz-row" hidden>
-              <label class="kv-row" for="gemini-quiz-enabled">
-                <span><span class="kv-key">Use Gemini to write quiz questions</span><br><span class="alert-time">Requires your Gemini API key and online questions. Sends fetched headlines to Google Gemini.</span></span>
-                <input type="checkbox" id="gemini-quiz-enabled">
-              </label>
-            </div>
-            <div id="quiz-preference-status" class="alert-time" aria-live="polite"></div>
-
-            <div class="card-header" style="margin-top:20px"><span class="card-title">Pause Tracking</span></div>
-            <p class="alert-time">Pausing history keeps active limit counters running. Excluding a limited app takes effect tomorrow.</p>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn btn-sm" data-action="pause-mins" data-mins="15">Pause 15m</button>
-              <button class="btn btn-sm" data-action="pause-mins" data-mins="60">Pause 1h</button>
-              <button class="btn btn-sm" data-action="pause-tomorrow">Until Tomorrow</button>
-              <button class="btn btn-accent btn-sm" data-action="resume-tracking">Resume</button>
-            </div>
-
-            <div class="card-header" style="margin-top:20px"><span class="card-title">Excluded Apps (comma-separated)</span></div>
-            <div style="display:flex;gap:8px">
-              <input class="input" id="excluded-input" placeholder="e.g. keepass, 1password" style="flex:1">
-              <button class="btn btn-sm" data-action="save-exclusions">Save</button>
-            </div>
+      <!-- SETTINGS & ADVANCED -->
+      <section class="section" id="sec-settings" aria-label="Settings and privacy">
+        <div class="card reveal" style="--stagger:0">
+          <div class="card-header"><span class="card-title">Daily Goals &amp; Basics</span><span class="card-badge">Stored on this PC</span></div>
+          <div class="kv-row">
+            <label for="goal-screen" class="kv-key">Daily screen-time goal (min)</label>
+            <input class="input input-mono" id="goal-screen" type="number" min="0" max="1440" style="width:90px">
+          </div>
+          <div class="kv-row">
+            <label for="goal-focus" class="kv-key">Daily focus goal (min)</label>
+            <input class="input input-mono" id="goal-focus" type="number" min="0" max="1440" style="width:90px">
+          </div>
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-accent btn-sm" data-action="save-goals">Save Goals</button>
+            <button class="btn btn-sm" data-action="toggle-theme">Toggle theme</button>
+            <button class="btn btn-sm" data-action="open-setup">Review setup</button>
           </div>
 
-          <div class="card">
-            <div class="card-header"><span class="card-title">Privacy Center</span><span class="card-badge">Local device storage</span></div>
-            <div id="privacy-summary"><div class="empty-state">Loading…</div></div>
-
-            <div class="card-header" style="margin-top:18px"><span class="card-title">Data Controls</span></div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-              <button class="btn btn-sm" data-action="create-backup">Create DB Backup</button>
-              <a class="btn btn-sm" href="/api/privacy/export" download>Full Data Export (JSON)</a>
-              <button class="btn btn-sm" data-action="export" data-export="csv">Export Today CSV</button>
-              <button class="btn btn-sm" data-action="export" data-export="json">Export Today JSON</button>
-            </div>
-            <p class="alert-time">Backups contain your full database. Store downloaded copies securely. Deleting history leaves existing backups unchanged.</p>
-            <div id="backup-list"><div class="empty-state">Loading backups…</div></div>
-            <div class="card-header" style="margin-top:18px"><span class="card-title">App updates</span></div>
-            <div class="controls-bar">
-              <button class="btn btn-sm" id="update-check-btn" data-action="check-updates">Check for updates</button>
-              <button class="btn btn-accent btn-sm" id="update-install-btn" data-action="install-update" hidden>Install update</button>
-            </div>
-            <div id="update-status" class="alert-time" aria-live="polite">Checks GitHub Releases when requested.</div>
-            <p class="alert-time">To restore, stop Digital Wellbeing and run the offline restore command described in the project README.</p>
-            <div class="controls-bar">
-              <input class="input input-mono" type="date" id="del-start" aria-label="Delete start date">
-              <input class="input input-mono" type="date" id="del-end" aria-label="Delete end date">
-              <button class="btn btn-warn btn-sm" data-action="delete-range">Delete Range</button>
-            </div>
-            <p class="alert-time">History deletion keeps today's app and time counters needed for active limits until midnight. Settings and local emergency-exit records are retained. Existing backups stay unchanged.</p>
-            <button class="btn btn-danger btn-sm" data-action="delete-all">Delete All History…</button>
+          <div class="card-header" style="margin-top:20px"><span class="card-title">Pause Tracking</span></div>
+          <p class="alert-time">Pausing history keeps active timer counters running until midnight.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-sm" data-action="pause-mins" data-mins="15">Pause 15m</button>
+            <button class="btn btn-sm" data-action="pause-mins" data-mins="60">Pause 1h</button>
+            <button class="btn btn-sm" data-action="pause-tomorrow">Until Tomorrow</button>
+            <button class="btn btn-accent btn-sm" data-action="resume-tracking">Resume</button>
           </div>
         </div>
+
+        <details class="advanced-drawer" id="advanced-settings-drawer">
+          <summary>Advanced Settings, Privacy &amp; Data Controls</summary>
+          <div class="advanced-drawer-body">
+            <div class="grid2">
+              <div class="card">
+                <div class="card-header"><span class="card-title">Windows &amp; Advanced</span></div>
+                <div id="startup-setting" hidden>
+                  <label class="kv-row" for="startup-enabled">
+                    <span><span class="kv-key">Start when I sign in</span><br><span class="alert-time">For this Windows account only.</span></span>
+                    <input type="checkbox" id="startup-enabled">
+                  </label>
+                  <div id="startup-status" class="alert-time" aria-live="polite"></div>
+                </div>
+                <div id="startup-unavailable" class="alert-time">Login startup controls are available in the Windows desktop app.</div>
+
+                <div class="card-header" style="margin-top:20px"><span class="card-title">Limit window</span></div>
+                <label class="kv-row" for="limit-quiz-enabled"><span>Offer an offline quiz inside limit windows</span>
+                  <input type="checkbox" id="limit-quiz-enabled"></label>
+                <div class="card-header" style="margin-top:20px"><span class="card-title">Quiz privacy</span></div>
+                <label class="kv-row" for="online-quizzes-enabled">
+                  <span><span class="kv-key">Use online quiz questions</span><br><span class="alert-time">Off by default. Downloads headlines only when starting a quiz.</span></span>
+                  <input type="checkbox" id="online-quizzes-enabled">
+                </label>
+                <div id="gemini-quiz-row" hidden>
+                  <label class="kv-row" for="gemini-quiz-enabled">
+                    <span><span class="kv-key">Use Gemini for questions</span><br><span class="alert-time">Requires Gemini API key env var.</span></span>
+                    <input type="checkbox" id="gemini-quiz-enabled">
+                  </label>
+                </div>
+                <div id="quiz-preference-status" class="alert-time" aria-live="polite"></div>
+
+                <div class="card-header" style="margin-top:20px"><span class="card-title">Excluded Apps (comma-separated)</span></div>
+                <div style="display:flex;gap:8px">
+                  <input class="input" id="excluded-input" placeholder="e.g. keepass, 1password" style="flex:1">
+                  <button class="btn btn-sm" data-action="save-exclusions">Save</button>
+                </div>
+                <div style="margin-top:16px">
+                  <button class="btn btn-sm" data-sec="diagnostics">View App Health →</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header"><span class="card-title">Privacy Center</span><span class="card-badge">Local device storage</span></div>
+                <div id="privacy-summary"><div class="empty-state">Loading…</div></div>
+
+                <div class="card-header" style="margin-top:18px"><span class="card-title">Data Controls</span></div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+                  <button class="btn btn-sm" data-action="create-backup">Create DB Backup</button>
+                  <a class="btn btn-sm" href="/api/privacy/export" download>Full Data Export (JSON)</a>
+                  <button class="btn btn-sm" data-action="export" data-export="csv">Export Today CSV</button>
+                  <button class="btn btn-sm" data-action="export" data-export="json">Export Today JSON</button>
+                </div>
+                <p class="alert-time">Backups contain your full database. Deleting history leaves existing backups unchanged.</p>
+                <div id="backup-list"><div class="empty-state">Loading backups…</div></div>
+
+                <div class="card-header" style="margin-top:18px"><span class="card-title">App updates</span></div>
+                <div class="controls-bar">
+                  <button class="btn btn-sm" id="update-check-btn" data-action="check-updates">Check for updates</button>
+                  <button class="btn btn-accent btn-sm" id="update-install-btn" data-action="install-update" hidden>Install update</button>
+                </div>
+                <div id="update-status" class="alert-time" aria-live="polite">Checks GitHub Releases when requested.</div>
+
+                <div class="controls-bar" style="margin-top:14px">
+                  <input class="input input-mono" type="date" id="del-start" aria-label="Delete start date">
+                  <input class="input input-mono" type="date" id="del-end" aria-label="Delete end date">
+                  <button class="btn btn-warn btn-sm" data-action="delete-range">Delete Range</button>
+                </div>
+                <p class="alert-time">History deletion keeps today's counters needed for active timers until midnight.</p>
+                <button class="btn btn-danger btn-sm" data-action="delete-all">Delete All History…</button>
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
 
-      <!-- DIAGNOSTICS -->
-      <section class="section" id="sec-diagnostics" aria-label="Health diagnostics">
+      <!-- APP HEALTH / DIAGNOSTICS -->
+      <section class="section" id="sec-diagnostics" aria-label="App health diagnostics">
         <div class="card reveal" style="--stagger:0">
-          <div class="card-header"><span class="card-title">System Health &amp; Diagnostics</span><span class="card-badge" id="diag-version">—</span></div>
+          <div class="card-header"><span class="card-title">App Health &amp; Diagnostics</span><span class="card-badge" id="diag-version">—</span></div>
           <div id="diag-body"></div>
           <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-sm" data-action="load-diagnostics">Re-check Health</button>
@@ -450,12 +502,10 @@
 </div>
 
 <nav class="mobile-nav" aria-label="Mobile navigation">
-  <button class="active" data-sec="overview">Today</button>
+  <button class="active" data-sec="overview">Home</button>
   <button data-sec="analytics">Stats</button>
-  <button data-sec="focus">Focus</button>
-  <button data-sec="limits">Limits</button>
+  <button data-sec="limits">Timers</button>
   <button data-sec="settings">Settings</button>
-  <button data-sec="diagnostics">Health</button>
 </nav>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -468,6 +518,17 @@
       <button class="btn btn-sm" data-action="close-modal" data-modal="app-modal">Close</button>
     </div>
     <div id="app-modal-body"></div>
+  </div>
+</div>
+
+<!-- QUICK APP TIMER SHEET MODAL -->
+<div class="modal-backdrop" id="timer-sheet-modal" role="dialog" aria-modal="true" aria-labelledby="timer-sheet-title" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="timer-sheet-title">Set App Timer</h2>
+      <button class="btn btn-sm" data-action="close-modal" data-modal="timer-sheet-modal">Close</button>
+    </div>
+    <div id="timer-sheet-body"></div>
   </div>
 </div>
 
@@ -514,7 +575,7 @@
   </div>
 </div>
 
-<!-- QUIZ GATE MODAL (Current Affairs Online / BODMAS Offline) -->
+<!-- QUIZ GATE MODAL -->
 <div class="modal-backdrop" id="quiz-modal" role="dialog" aria-modal="true" aria-labelledby="quiz-modal-title" hidden>
   <div class="modal quiz-modal">
     <div class="modal-header">

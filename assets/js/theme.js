@@ -13,8 +13,8 @@ async function toggleTheme() {
   applyTheme(next);
   setTimeout(() => document.documentElement.classList.remove('theme-transitioning'), 280);
   // Redraw active canvas charts so axis/grid colors match immediately
-  if (lastHourlyCache.length && activeSection === 'overview') renderHourly(lastHourlyCache);
-  if (lastTodayAppsCache.length && activeSection === 'overview') renderRing(lastTodayAppsCache);
+  if (lastDailyTotalsCache.length && activeSection === 'overview') renderHomeWeeklyChart(lastDailyTotalsCache);
+  if (lastHourlyCache.length && activeSection === 'analytics') renderHourly(lastHourlyCache);
   if (lastDailyTotalsCache.length && activeSection === 'analytics' && window.LocalCharts) {
     const dc = document.getElementById('dayChart');
     if (dc) {

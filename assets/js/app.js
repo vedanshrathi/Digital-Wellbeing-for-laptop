@@ -1,11 +1,11 @@
 // ── Navigation ────────────────────────────────────────────────────────────────
 const SECTION_TITLES = {
-  overview: 'Overview',
-  analytics: 'Analytics & Heatmap',
-  focus: 'Focus Mode',
-  limits: 'App Time Limits',
-  settings: 'Privacy & Settings',
-  diagnostics: 'Diagnostics',
+  overview: 'Home',
+  analytics: 'Stats',
+  focus: 'Focus Timer',
+  limits: 'App Timers',
+  settings: 'Settings',
+  diagnostics: 'App Health',
 };
 let activeSection = 'overview';
 
@@ -79,6 +79,9 @@ function bindStaticEvents() {
       else if (action === 'close-modal') closeModal(actionEl.dataset.modal);
       else if (action === 'onboard-complete') completeOnboarding(actionEl.dataset.skip === 'true');
       else if (action === 'copy-start-cmd') copyStartCmd();
+      else if (action === 'home-focus-toggle') toggleHomeFocus();
+      else if (action === 'home-focus-end') endHomeFocus();
+      else if (action === 'bedtime-save-times') saveHomeBedtime();
       return;
     }
 
@@ -117,6 +120,7 @@ function bindStaticEvents() {
   bind('limit-quiz-enabled', 'change', saveLimitQuizPreference);
   bind('online-quizzes-enabled', 'change', () => saveQuizPreference('online_quizzes_enabled'));
   bind('gemini-quiz-enabled', 'change', () => saveQuizPreference('gemini_quiz_enabled'));
+  bind('home-bedtime-toggle', 'change', (e) => saveHomeBedtime(e.target.checked));
 }
 
 // ── Cross-process SSE Alerts ──────────────────────────────────────────────────

@@ -44,6 +44,8 @@ document.addEventListener('keydown', event => {
 async function openAppDetail(appName) {
   try {
     const d = await apiFetch('/apps/' + encodeURIComponent(appName) + '/detail?days=14');
+    const todayMatch = (todayUsageCache || []).find(a => (a.raw_name || a.app_name) === appName || a.app_name === d.app_name);
+    const reached = Boolean(todayMatch && todayMatch.limit_reached);
     document.getElementById('app-modal-title').textContent = d.app_name;
     const peakLabel = d.peak_hour === null ? '—' : fmtHour(d.peak_hour);
     document.getElementById('app-modal-body').innerHTML = `
@@ -53,15 +55,16 @@ async function openAppDetail(appName) {
       <div class="kv-row"><span class="kv-key">Category</span>
         <input class="input" id="meta-cat" value="${esc(d.category || '')}" style="width:160px">
       </div>
-      <div class="kv-row"><span class="kv-key">Display alias</span>
+      <div class="kv-row"><span class="kv-key">Display name</span>
         <input class="input" id="meta-alias" value="${esc(d.app_name || '')}" style="width:160px">
       </div>
-      <div class="kv-row"><span class="kv-key">Enforcement</span>
+      <div class="kv-row"><span class="kv-key">When time is up</span>
         <select class="select" id="meta-mode">
-          ${[['notify','Remind me'],['wait','Make me wait'],['block','Block until midnight']].map(([v, lbl]) =>
+          ${[['notify','Remind me'],['wait','Make me wait'],['block','Block']].map(([v, lbl]) =>
             `<option value="${v}" ${d.enforcement_mode===v?'selected':''}>${lbl}</option>`).join('')}
         </select>
       </div>
+      ${reached ? `<div class="reached-info-box"><strong>Timer reached for today.</strong> Reached timers cannot be extended or unlocked here and reset at <strong>midnight (12:00 AM)</strong>. For urgent access, switch back to ${esc(d.app_name)} to open the limit window and wait 60 seconds for a 15-minute emergency exit.</div>` : ''}
       <div class="mini-bar-wrap"><canvas id="app-detail-chart"></canvas></div>
       <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
         <button type="button" class="btn btn-accent btn-sm" data-save-app="${esc(appName)}">Save Changes</button>
@@ -384,6 +387,22 @@ function renderQuizResult(res) {
       if (btn) saveAppMetadata(btn.dataset.saveApp);
     });
   }
+  const timerBody = document.getElementById('timer-sheet-body');
+  if (timerBody) {
+    timerBody.addEventListener('click', (evt) => {
+      const preset = evt.target.closest('button[data-timer-preset]');
+      if (preset) {
+        const minsIn = document.getElementById('timer-sheet-mins');
+        if (minsIn) minsIn.value = preset.dataset.timerPreset;
+        timerBody.querySelectorAll('button[data-timer-preset]').forEach(b => b.classList.toggle('selected', b === preset));
+        return;
+      }
+      const saveBtn = evt.target.closest('button[data-save-timer-app]');
+      if (saveBtn) { saveTimerSheet(saveBtn.dataset.saveTimerApp); return; }
+      const delBtn = evt.target.closest('button[data-delete-timer-app]');
+      if (delBtn) deleteTimerFromSheet(delBtn.dataset.deleteTimerApp);
+    });
+  }
   const quizBody = document.getElementById('quiz-modal-body');
   if (quizBody) {
     quizBody.addEventListener('click', (evt) => {
@@ -411,15 +430,108 @@ function renderQuizResult(res) {
 let cmdkIndex = 0;
 let cmdkFiltered = [];
 
+function openTimerSheet(appName) {
+  const row = (todayUsageCache || []).find(a => (a.raw_name || a.app_name) === appName || a.app_name === appName);
+  const titleEl = document.getElementById('timer-sheet-title');
+  const bodyEl = document.getElementById('timer-sheet-body');
+  if (!titleEl || !bodyEl) return;
+
+  const displayName = (row && row.app_name) || appName;
+  const reached = Boolean(row && row.limit_reached);
+  if (reached) {
+    titleEl.textContent = `${displayName} — Time limit reached`;
+    bodyEl.innerHTML = `
+      <p style="font-size:13px;color:var(--text2);line-height:1.5">
+        You used <strong>${esc((row && row.formatted) || '')}</strong> today and reached this timer.
+      </p>
+      <div class="reached-info-box">
+        <div><strong>Resets at:</strong> Midnight (12:00 AM)</div>
+        <div style="margin-top:6px">
+          Reached timers stay locked until midnight and cannot be extended or unlocked from the dashboard.
+        </div>
+        <div style="margin-top:6px">
+          <strong>Need urgent access?</strong> Switch back to ${esc(displayName)} to open the limit window, then wait 60 seconds to use the 15-minute emergency exit.
+        </div>
+      </div>
+      <div style="margin-top:16px;display:flex;justify-content:flex-end">
+        <button type="button" class="btn btn-accent btn-sm" data-action="close-modal" data-modal="timer-sheet-modal">Got it</button>
+      </div>
+    `;
+    openModal('timer-sheet-modal');
+    return;
+  }
+
+  const curMins = (row && row.enabled && row.limit_mins > 0) ? row.limit_mins : 30;
+  const curMode = (row && row.enforcement_mode) || 'notify';
+  const hasExisting = Boolean(row && row.enabled && row.limit_mins > 0);
+  titleEl.textContent = hasExisting ? `Edit timer for ${displayName}` : `Set timer for ${displayName}`;
+  bodyEl.innerHTML = `
+    <p style="font-size:12px;color:var(--text2);margin-bottom:12px">
+      Used today: <strong>${esc((row && row.formatted) || '0m')}</strong>. Pick how long you want to allow each day.
+    </p>
+    <div class="controls-bar">
+      ${[15, 30, 60, 120].map(m => `<button type="button" class="preset-btn ${curMins === m ? 'selected' : ''}" data-timer-preset="${m}">${m >= 60 ? (m / 60) + 'h' : m + 'm'}</button>`).join('')}
+    </div>
+    <div class="kv-row">
+      <label for="timer-sheet-mins" class="kv-key">Daily timer (minutes)</label>
+      <input class="input input-mono" id="timer-sheet-mins" type="number" min="1" max="1440" value="${curMins}" style="width:92px">
+    </div>
+    <div class="kv-row">
+      <label for="timer-sheet-mode" class="kv-key">When time is up</label>
+      <select class="select" id="timer-sheet-mode">
+        ${[['notify', 'Remind me'], ['wait', 'Make me wait'], ['block', 'Block']].map(([v, lbl]) =>
+          `<option value="${v}" ${curMode === v ? 'selected' : ''}>${lbl}</option>`).join('')}
+      </select>
+    </div>
+    <div style="margin-top:16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+      ${hasExisting ? `<button type="button" class="btn btn-danger btn-sm" data-delete-timer-app="${esc(appName)}">Remove timer</button>` : '<span></span>'}
+      <div style="display:flex;gap:8px">
+        <button type="button" class="btn btn-sm" data-action="close-modal" data-modal="timer-sheet-modal">Cancel</button>
+        <button type="button" class="btn btn-accent btn-sm" data-save-timer-app="${esc(appName)}">Save timer</button>
+      </div>
+    </div>
+  `;
+  openModal('timer-sheet-modal');
+}
+
+async function saveTimerSheet(appName) {
+  const minsEl = document.getElementById('timer-sheet-mins');
+  const modeEl = document.getElementById('timer-sheet-mode');
+  if (!minsEl || !minsEl.reportValidity()) return;
+  try {
+    await apiFetch('/limits', {
+      method: 'POST',
+      body: JSON.stringify([{
+        app_name: appName,
+        limit_mins: Number(minsEl.value),
+        enabled: true,
+        enforcement_mode: modeEl ? modeEl.value : 'notify',
+      }]),
+    });
+    closeModal('timer-sheet-modal');
+    toast(`Timer saved for ${appName}`);
+    await refreshAll();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function deleteTimerFromSheet(appName) {
+  try {
+    await apiFetch('/limits/' + encodeURIComponent(appName), { method: 'DELETE' });
+    closeModal('timer-sheet-modal');
+    toast(`Timer removed for ${appName}`);
+    await refreshAll();
+  } catch (e) { toast(e.message, true); }
+}
+
 function getCmdkCommands() {
   const cmds = [
-    { label: 'Go to Overview', cat: 'Navigation', action: () => showSection('overview') },
-    { label: 'Go to Analytics & Heatmap', cat: 'Navigation', action: () => showSection('analytics') },
-    { label: 'Go to Focus Mode', cat: 'Navigation', action: () => showSection('focus') },
-    { label: 'Go to App Time Limits', cat: 'Navigation', action: () => showSection('limits') },
-    { label: 'Go to Privacy & Settings', cat: 'Navigation', action: () => showSection('settings') },
-    { label: 'Go to Diagnostics', cat: 'Navigation', action: () => showSection('diagnostics') },
-    { label: 'Start 25m Pomodoro Focus Session', cat: 'Focus', action: () => { showSection('focus'); selectFocusPreset('pomodoro', 25); startTimer(); } },
+    { label: 'Go to Home', cat: 'Navigation', action: () => showSection('overview') },
+    { label: 'Go to Stats & Heatmap', cat: 'Navigation', action: () => showSection('analytics') },
+    { label: 'Go to Focus Timer', cat: 'Navigation', action: () => showSection('focus') },
+    { label: 'Go to App Timers', cat: 'Navigation', action: () => showSection('limits') },
+    { label: 'Go to Settings', cat: 'Navigation', action: () => showSection('settings') },
+    { label: 'Go to App Health', cat: 'Navigation', action: () => showSection('diagnostics') },
+    { label: 'Start 25m Focus Session', cat: 'Focus', action: () => { showSection('focus'); selectFocusPreset('pomodoro', 25); startTimer(); } },
     { label: currentHealth.paused ? 'Resume Tracking' : 'Pause Tracking (15m)', cat: 'Tracking', action: () => quickPauseToggle() },
     { label: 'Toggle Light / Dark Theme', cat: 'Appearance', action: () => toggleTheme() },
     { label: 'Refresh Current View', cat: 'System', action: () => refreshAll() },
@@ -478,7 +590,7 @@ document.addEventListener('keydown', (evt) => {
     return;
   }
   if (evt.key === 'Escape') {
-    ['cmdk-modal', 'app-modal', 'onboarding-modal', 'quiz-modal'].forEach(id => closeModal(id));
+    ['cmdk-modal', 'app-modal', 'onboarding-modal', 'quiz-modal', 'timer-sheet-modal'].forEach(id => closeModal(id));
     closeExportMenu();
     return;
   }
@@ -517,7 +629,7 @@ document.addEventListener('keydown', (evt) => {
 });
 
 // Close modals on backdrop click
-['app-modal', 'onboarding-modal', 'cmdk-modal', 'quiz-modal'].forEach(id => {
+['app-modal', 'onboarding-modal', 'cmdk-modal', 'quiz-modal', 'timer-sheet-modal'].forEach(id => {
   const backdrop = document.getElementById(id);
   if (backdrop) {
     backdrop.addEventListener('click', (evt) => {
