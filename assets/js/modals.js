@@ -100,12 +100,167 @@ async function saveAppMetadata(appName) {
   } catch (e) { toast(e.message, true); }
 }
 
+let onboardingStep = 1;
+let onboardingWindDownId = null;
+const OB_STEP_LABELS = {
+  1: 'Step 1 of 3 · Your privacy',
+  2: 'Step 2 of 3 · Daily goals & bedtime',
+  3: 'Step 3 of 3 · Optional app timers',
+};
+
+function setOnboardingStep(step) {
+  onboardingStep = Math.max(1, Math.min(3, step));
+  [1, 2, 3].forEach((n) => {
+    const panel = document.getElementById(`ob-step-${n}`);
+    if (panel) panel.hidden = n !== onboardingStep;
+  });
+  document.querySelectorAll('[data-ob-dot]').forEach((dot) => {
+    const n = Number(dot.dataset.obDot);
+    dot.classList.toggle('active', n === onboardingStep);
+    dot.classList.toggle('done', n < onboardingStep);
+  });
+  const label = document.getElementById('ob-step-label');
+  if (label) label.textContent = OB_STEP_LABELS[onboardingStep] || '';
+  const prevBtn = document.getElementById('ob-prev-btn');
+  const nextBtn = document.getElementById('ob-next-btn');
+  const finishBtn = document.getElementById('ob-finish-btn');
+  if (prevBtn) prevBtn.hidden = onboardingStep === 1;
+  if (nextBtn) nextBtn.hidden = onboardingStep === 3;
+  if (finishBtn) finishBtn.hidden = onboardingStep !== 3;
+  updateOnboardingFinishLabel();
+}
+
+function nextOnboardingStep() {
+  if (onboardingStep === 2) {
+    const goal = document.getElementById('ob-goal');
+    const focus = document.getElementById('ob-focus');
+    if (goal && !goal.reportValidity()) return;
+    if (focus && !focus.reportValidity()) return;
+  }
+  setOnboardingStep(onboardingStep + 1);
+}
+
+function prevOnboardingStep() {
+  setOnboardingStep(onboardingStep - 1);
+}
+
+function updateOnboardingFinishLabel() {
+  const finishBtn = document.getElementById('ob-finish-btn');
+  if (!finishBtn) return;
+  const checked = document.querySelectorAll('#ob-apps-list input[data-ob-app-check]:checked').length;
+  finishBtn.textContent = checked > 0
+    ? `Save ${checked} timer${checked === 1 ? '' : 's'} & finish`
+    : 'Finish with 0 timers';
+}
+
+function renderOnboardingApps(detectedApps, existingLimits) {
+  const listEl = document.getElementById('ob-apps-list');
+  if (!listEl) return;
+  const limitById = new Map();
+  (existingLimits || []).forEach((l) => {
+    const key = String(l.app_id || l.app_name || '').toLowerCase();
+    if (key) limitById.set(key, l);
+  });
+
+  if (!detectedApps.length) {
+    listEl.innerHTML = '<div class="empty-state" id="ob-apps-empty">No apps have been detected on this PC yet. Leave the tracker running for a bit, then add timers anytime from Home or App Timers.</div>';
+    updateOnboardingFinishLabel();
+    return;
+  }
+
+  listEl.innerHTML = detectedApps.map((app) => {
+    const rawName = app.raw_name || app.app_name;
+    const key = String(app.app_id || rawName || '').toLowerCase();
+    const existing = limitById.get(key);
+    const defaultMins = existing && existing.limit_mins > 0 ? existing.limit_mins : 30;
+    const existingMode = existing ? (existing.enforcement_mode || 'notify') : 'notify';
+    const existingHint = existing && existing.enabled
+      ? `Current timer: ${fmt(existing.limit_mins)}`
+      : (app.formatted ? `Seen ${app.formatted}` : 'Detected on this PC');
+    return `<div class="ob-app-row" data-ob-app-row="${esc(rawName)}">
+      <label class="ob-app-check">
+        <input type="checkbox" class="toggle-cb" data-ob-app-check="${esc(rawName)}" data-category="${esc(app.category || 'Other')}">
+        <span>${esc(app.app_name || rawName)}<span class="ob-app-meta">${esc(existingHint)}</span></span>
+      </label>
+      <div class="ob-app-controls">
+        <input type="number" class="input input-mono" data-ob-mins min="1" max="1440" value="${defaultMins}" disabled aria-label="${esc(app.app_name || rawName)} daily limit minutes" style="width:74px">
+        <span style="font-size:12px;color:var(--text3)">min</span>
+        <select class="select" data-ob-mode disabled aria-label="${esc(app.app_name || rawName)} mode" style="width:130px">
+          <option value="notify" ${existingMode === 'notify' ? 'selected' : ''}>Remind me</option>
+          <option value="graceful_close" ${existingMode === 'graceful_close' ? 'selected' : ''}>Make me wait</option>
+          <option value="block_day" ${existingMode === 'block_day' ? 'selected' : ''}>Block</option>
+        </select>
+      </div>
+    </div>`;
+  }).join('');
+  updateOnboardingFinishLabel();
+}
+
+(function bindOnboardingControls() {
+  const modal = document.getElementById('onboarding-modal');
+  if (!modal) return;
+  modal.addEventListener('change', (evt) => {
+    const themeSel = evt.target.closest('#ob-theme');
+    if (themeSel) {
+      applyTheme(themeSel.value);
+      return;
+    }
+    const cb = evt.target.closest('input[data-ob-app-check]');
+    if (cb) {
+      const row = cb.closest('[data-ob-app-row]');
+      if (row) {
+        const minsEl = row.querySelector('[data-ob-mins]');
+        const modeEl = row.querySelector('[data-ob-mode]');
+        if (minsEl) minsEl.disabled = !cb.checked;
+        if (modeEl) modeEl.disabled = !cb.checked;
+      }
+      updateOnboardingFinishLabel();
+    }
+  });
+  modal.addEventListener('click', (evt) => {
+    const presetBtn = evt.target.closest('button[data-ob-goal]');
+    if (presetBtn) {
+      const goalInput = document.getElementById('ob-goal');
+      if (goalInput) goalInput.value = presetBtn.dataset.obGoal;
+    }
+  });
+})();
+
 async function openSetup() {
   try {
-    const [goals, settings] = await Promise.all([apiFetch('/goals'), apiFetch('/settings')]);
+    setOnboardingStep(1);
+    const [goals, settings, schedules, today, analytics, limits] = await Promise.all([
+      apiFetch('/goals'),
+      apiFetch('/settings'),
+      apiFetch('/schedules').catch(() => ({ schedules: [] })),
+      apiFetch('/today').catch(() => ({ apps: [] })),
+      apiFetch('/analytics?days=30').catch(() => ({ apps: [] })),
+      apiFetch('/limits').catch(() => ({ limits: [] })),
+    ]);
     document.getElementById('ob-goal').value = goals.goals.daily_screen_time ?? 300;
     document.getElementById('ob-focus').value = goals.goals.daily_focus_time ?? 120;
     document.getElementById('ob-theme').value = settings.theme;
+
+    const asList = (val, key) => Array.isArray(val) ? val : ((val && Array.isArray(val[key])) ? val[key] : []);
+    const windDown = asList(schedules, 'schedules').find(s => s.schedule_type === 'wind_down') || null;
+    onboardingWindDownId = windDown ? windDown.id : null;
+    const btCheck = document.getElementById('ob-bedtime');
+    const btStart = document.getElementById('ob-bedtime-start');
+    const btEnd = document.getElementById('ob-bedtime-end');
+    if (btCheck) btCheck.checked = Boolean(windDown && windDown.enabled);
+    if (btStart) btStart.value = (windDown && windDown.start_time) || '22:30';
+    if (btEnd) btEnd.value = (windDown && windDown.end_time) || '07:00';
+
+    const byId = new Map();
+    const collect = (arr) => (arr || []).forEach((item) => {
+      const key = String(item.app_id || item.raw_name || item.app_name || '').toLowerCase();
+      if (!key || byId.has(key)) return;
+      byId.set(key, item);
+    });
+    collect(asList(today, 'apps'));
+    collect(asList(analytics, 'apps'));
+    renderOnboardingApps([...byId.values()].slice(0, 12), asList(limits, 'limits'));
+
     openModal('onboarding-modal');
   } catch (e) { toast(e.message, true); }
 }
@@ -115,7 +270,10 @@ async function completeOnboarding(skipped) {
     if (!skipped) {
       const goal = document.getElementById('ob-goal');
       const focus = document.getElementById('ob-focus');
-      if (!goal.reportValidity() || !focus.reportValidity()) return;
+      if (!goal.reportValidity() || !focus.reportValidity()) {
+        setOnboardingStep(2);
+        return;
+      }
       const theme = document.getElementById('ob-theme').value;
       await apiFetch('/goals', {
         method: 'POST',
@@ -126,6 +284,40 @@ async function completeOnboarding(skipped) {
       });
       await apiFetch('/settings', { method: 'POST', body: JSON.stringify({ theme, onboarding_done: true }) });
       applyTheme(theme);
+
+      const btCheck = document.getElementById('ob-bedtime');
+      const btStart = document.getElementById('ob-bedtime-start');
+      const btEnd = document.getElementById('ob-bedtime-end');
+      if (btCheck && onboardingWindDownId) {
+        await apiFetch(`/schedules/${onboardingWindDownId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            enabled: btCheck.checked,
+            start_time: (btStart && btStart.value) || '22:30',
+            end_time: (btEnd && btEnd.value) || '07:00',
+          }),
+        });
+      }
+
+      const checkedRows = [...document.querySelectorAll('#ob-apps-list input[data-ob-app-check]:checked')];
+      for (const cb of checkedRows) {
+        const row = cb.closest('[data-ob-app-row]');
+        const minsInput = row ? row.querySelector('[data-ob-mins]') : null;
+        const modeSelect = row ? row.querySelector('[data-ob-mode]') : null;
+        if (minsInput && !minsInput.reportValidity()) return;
+        const mins = minsInput ? minsInput.valueAsNumber : 30;
+        const mode = modeSelect ? modeSelect.value : 'notify';
+        await apiFetch('/limits', {
+          method: 'POST',
+          body: JSON.stringify({
+            app_name: cb.dataset.obAppCheck,
+            limit_mins: Math.round(mins),
+            enabled: true,
+            enforcement_mode: mode,
+            category: cb.dataset.category || 'Other',
+          }),
+        });
+      }
     } else {
       await apiFetch('/settings', { method: 'POST', body: JSON.stringify({ onboarding_done: true }) });
     }

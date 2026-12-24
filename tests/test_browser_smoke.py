@@ -140,10 +140,19 @@ class TestBrowserSmoke(unittest.TestCase):
                 self.assertIn("script-src-attr 'none'", csp)
                 self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
 
-                # 1. Onboarding modal opens automatically on first run and saves cleanly
+                # 1. Onboarding modal opens automatically on Step 1, walks through 3 steps, lists detected apps only
                 page.locator("#onboarding-modal.show").wait_for(state="visible", timeout=5000)
+                page.locator("#ob-step-1").wait_for(state="visible", timeout=3000)
+                page.locator("#ob-next-btn").click()
+                page.locator("#ob-step-2").wait_for(state="visible", timeout=3000)
                 page.fill("#ob-goal", "240")
-                page.locator("#onboarding-modal button.btn-accent").click()
+                page.locator("#ob-next-btn").click()
+                page.locator("#ob-step-3").wait_for(state="visible", timeout=3000)
+                ob_apps_text = page.locator("#ob-apps-list").inner_text()
+                self.assertIn("Code", ob_apps_text)
+                self.assertNotIn("YouTube", ob_apps_text)
+                page.locator("#ob-finish-btn:has-text('Finish with 0 timers')").wait_for(state="visible", timeout=3000)
+                page.locator("#ob-finish-btn").click()
                 page.locator("#onboarding-modal").wait_for(state="hidden", timeout=5000)
 
                 # 2. Phone-style Home: Goal Ring, Focus & Bedtime toggles, Weekly chart, Top Apps + Timer sheet
@@ -161,7 +170,9 @@ class TestBrowserSmoke(unittest.TestCase):
                 page.locator("#home-focus-toggle").click()
                 page.locator("#home-focus-end").wait_for(state="visible", timeout=5000)
                 page.locator("#home-focus-toggle").click()  # Pause
+                page.locator("#home-focus-toggle:has-text('Resume')").wait_for(state="visible", timeout=5000)
                 page.locator("#home-focus-end").click()
+                page.locator("#home-focus-end").wait_for(state="hidden", timeout=5000)
 
                 # Home Bedtime toggle & editable times
                 page.fill("#home-bedtime-start", "23:00")
@@ -270,3 +281,40 @@ class TestBrowserSmoke(unittest.TestCase):
         self.assertEqual(page_errors, [], f"Uncaught page errors: {page_errors}")
         self.assertEqual(failed_requests, [], f"Failed requests: {failed_requests}")
         self.assertEqual(server_errors, [], f"HTTP 5xx responses: {server_errors}")
+
+    def test_onboarding_first_run_empty_state_and_zero_default_limits(self):
+        with db.get_connection() as con:
+            con.execute("DELETE FROM usage")
+            con.execute("DELETE FROM usage_hourly")
+            con.execute("DELETE FROM limits")
+            con.execute("DELETE FROM events")
+        db.set_user_setting("onboarding_done", False)
+
+        console_errors: list[str] = []
+        with sync_playwright() as pw:
+            browser = _launch_browser(pw)
+            try:
+                page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+                page.on(
+                    "console",
+                    lambda msg: console_errors.append(msg.text)
+                    if msg.type == "error" and not ((msg.location or {}).get("url", "").endswith("/favicon.ico"))
+                    else None,
+                )
+                page.goto(f"http://127.0.0.1:{self.port}/", wait_until="domcontentloaded")
+                page.locator("#onboarding-modal.show").wait_for(state="visible", timeout=5000)
+                page.locator("#ob-next-btn").click()
+                page.locator("#ob-step-2").wait_for(state="visible", timeout=3000)
+                page.locator("#ob-next-btn").click()
+                page.locator("#ob-step-3").wait_for(state="visible", timeout=3000)
+                empty_msg = page.locator("#ob-apps-empty").inner_text()
+                self.assertIn("No apps have been detected", empty_msg)
+                self.assertNotIn("YouTube", empty_msg)
+                page.locator("#ob-finish-btn:has-text('Finish with 0 timers')").wait_for(state="visible", timeout=3000)
+                page.locator("#ob-finish-btn").click()
+                page.locator("#onboarding-modal").wait_for(state="hidden", timeout=5000)
+            finally:
+                browser.close()
+
+        self.assertEqual(console_errors, [])
+        self.assertEqual(db.get_all_limits(), [])

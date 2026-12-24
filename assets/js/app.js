@@ -77,6 +77,8 @@ function bindStaticEvents() {
       else if (action === 'load-diagnostics') loadDiagnostics();
       else if (action === 'download-diagnostics') downloadDiagnostics();
       else if (action === 'close-modal') closeModal(actionEl.dataset.modal);
+      else if (action === 'onboard-next') nextOnboardingStep();
+      else if (action === 'onboard-prev') prevOnboardingStep();
       else if (action === 'onboard-complete') completeOnboarding(actionEl.dataset.skip === 'true');
       else if (action === 'copy-start-cmd') copyStartCmd();
       else if (action === 'home-focus-toggle') toggleHomeFocus();
@@ -150,10 +152,10 @@ function connectEvents() {
   try { await ensureToken(); } catch {}
   try {
     const s = await apiFetch('/settings');
-    if (s && !s.onboarding_done) {
-      openModal('onboarding-modal');
-    }
     if (s && s.theme) applyTheme(s.theme);
+    if (s && !s.onboarding_done) {
+      await openSetup();
+    }
   } catch {}
   await updateHealth();
   await loadOverview();

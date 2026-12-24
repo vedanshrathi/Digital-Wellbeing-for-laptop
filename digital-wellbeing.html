@@ -532,33 +532,80 @@
   </div>
 </div>
 
-<!-- FIRST-RUN ONBOARDING MODAL -->
+<!-- FIRST-RUN ONBOARDING MODAL (3 steps, opt-in only) -->
 <div class="modal-backdrop" id="onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="onboard-title" hidden>
-  <div class="modal">
+  <div class="modal ob-modal">
     <div class="modal-header">
-      <h2 id="onboard-title">Welcome to Digital Wellbeing</h2>
+      <div>
+        <h2 id="onboard-title">Welcome to Digital Wellbeing</h2>
+        <div class="ob-step-meta" id="ob-step-label">Step 1 of 3 · Your privacy</div>
+      </div>
+      <div class="ob-dots" aria-hidden="true">
+        <span class="ob-dot active" data-ob-dot="1"></span>
+        <span class="ob-dot" data-ob-dot="2"></span>
+        <span class="ob-dot" data-ob-dot="3"></span>
+      </div>
     </div>
-    <p style="font-size:13px;color:var(--text2);margin-bottom:14px">
-      The tracker records the foreground app name and time spent in it on this device. It does not record keystrokes, screenshots, or browsing history. You can pause tracking or exclude apps in Settings.
-    </p>
-    <div class="kv-row">
-      <label for="ob-goal" class="kv-key">Daily screen-time goal (min)</label>
-      <input class="input input-mono" id="ob-goal" type="number" min="0" max="1440" step="1" required value="300" style="width:90px">
+
+    <div class="ob-step-panel" id="ob-step-1">
+      <p class="ob-intro">
+        This app measures only how long each Windows program stays in focus on your PC. Nothing leaves your device: no keystrokes, screenshots, or website history are collected.
+      </p>
+      <div class="ob-promise-list">
+        <div class="ob-promise-item">Local-only database on this PC</div>
+        <div class="ob-promise-item">Pause tracking or exclude apps anytime in Settings</div>
+        <div class="ob-promise-item">No app timer is turned on unless you pick it</div>
+      </div>
+      <div class="kv-row" style="margin-top:12px">
+        <label for="ob-theme" class="kv-key">Theme</label>
+        <select class="select" id="ob-theme">
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </div>
     </div>
-    <div class="kv-row">
-      <label for="ob-focus" class="kv-key">Daily focus goal (min)</label>
-      <input class="input input-mono" id="ob-focus" type="number" min="0" max="1440" step="1" required value="120" style="width:90px">
+
+    <div class="ob-step-panel" id="ob-step-2" hidden>
+      <p class="ob-intro">Set an optional daily target and bedtime quiet hours. You can change these anytime on Home.</p>
+      <div class="kv-row">
+        <label for="ob-goal" class="kv-key">Daily screen-time goal (min)</label>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn btn-sm preset-btn" data-ob-goal="180">3h</button>
+          <button type="button" class="btn btn-sm preset-btn" data-ob-goal="240">4h</button>
+          <button type="button" class="btn btn-sm preset-btn" data-ob-goal="300">5h</button>
+          <button type="button" class="btn btn-sm preset-btn" data-ob-goal="360">6h</button>
+          <input class="input input-mono" id="ob-goal" type="number" min="0" max="1440" step="1" required value="300" style="width:82px">
+        </div>
+      </div>
+      <div class="kv-row">
+        <label for="ob-focus" class="kv-key">Daily focus goal (min)</label>
+        <input class="input input-mono" id="ob-focus" type="number" min="0" max="1440" step="1" required value="120" style="width:82px">
+      </div>
+      <div class="kv-row">
+        <label for="ob-bedtime" class="kv-key">Bedtime quiet hours &amp; start notice</label>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="checkbox" id="ob-bedtime" class="toggle-cb" aria-label="Enable bedtime quiet hours">
+          <input type="time" id="ob-bedtime-start" class="input input-mono" value="22:30" aria-label="Bedtime start" style="width:110px">
+          <span class="kv-val">to</span>
+          <input type="time" id="ob-bedtime-end" class="input input-mono" value="07:00" aria-label="Bedtime end" style="width:110px">
+        </div>
+      </div>
     </div>
-    <div class="kv-row">
-      <label for="ob-theme" class="kv-key">Appearance</label>
-      <select class="select" id="ob-theme">
-        <option value="dark">Dark</option>
-        <option value="light">Light</option>
-      </select>
+
+    <div class="ob-step-panel" id="ob-step-3" hidden>
+      <p class="ob-intro">
+        Optional app timers: only apps already detected on this PC appear below. All timers stay off unless you check an app.
+      </p>
+      <div class="ob-apps-list" id="ob-apps-list"></div>
     </div>
-    <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
-      <button class="btn" data-action="onboard-complete" data-skip="true">Skip</button>
-      <button class="btn btn-accent" data-action="onboard-complete" data-skip="false">Save &amp; Start</button>
+
+    <div class="ob-footer">
+      <button type="button" class="btn" data-action="onboard-complete" data-skip="true">Skip</button>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="btn" id="ob-prev-btn" data-action="onboard-prev" hidden>Back</button>
+        <button type="button" class="btn btn-accent" id="ob-next-btn" data-action="onboard-next">Next</button>
+        <button type="button" class="btn btn-accent" id="ob-finish-btn" data-action="onboard-complete" data-skip="false" hidden>Finish with 0 timers</button>
+      </div>
     </div>
   </div>
 </div>

@@ -281,8 +281,8 @@ function renderHomeBedtimeCard(schedules) {
   const endIn = document.getElementById('home-bedtime-end');
   const statusEl = document.getElementById('home-bedtime-status');
   if (toggle) toggle.checked = Boolean(found && found.enabled);
-  if (startIn && found && found.start_time) startIn.value = found.start_time;
-  if (endIn && found && found.end_time) endIn.value = found.end_time;
+  if (startIn && found && found.start_time && document.activeElement !== startIn) startIn.value = found.start_time;
+  if (endIn && found && found.end_time && document.activeElement !== endIn) endIn.value = found.end_time;
   if (statusEl) {
     const startVal = (startIn && startIn.value) || '22:30';
     const endVal = (endIn && endIn.value) || '07:00';
