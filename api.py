@@ -204,6 +204,7 @@ def create_app(
     flask_app = Flask(__name__, static_folder=None)
     flask_app.config["MAX_CONTENT_LENGTH"] = cfg.server.max_content_length_bytes
     flask_app.config["WELLBEING_TOKEN_MANAGER"] = tokens
+    flask_app.config["WELLBEING_STOP_EVENT"] = threading.Event()
     health_lock = threading.Lock()
     health_check_at = float("-inf")
     health_db_status = "unavailable"
@@ -871,10 +872,12 @@ def create_app(
         except ValueError:
             cursor = db.get_latest_event_id()
 
+        stop_event = flask_app.config["WELLBEING_STOP_EVENT"]
+
         def _generate():
             nonlocal cursor
             last_heartbeat = time.monotonic()
-            while True:
+            while not stop_event.is_set():
                 try:
                     events = db.get_events_since(cursor)
                     for ev in events:
@@ -901,7 +904,7 @@ def create_app(
                 except (sqlite3.Error, OSError, TypeError, ValueError) as exc:
                     log.debug("SSE loop error: %s", exc)
                     return
-                time.sleep(1.5)
+                stop_event.wait(1.5)
 
         return Response(
             stream_with_context(_generate()),
@@ -1502,6 +1505,7 @@ def main() -> None:
     def watch_stop(close):
         while not stop_file.exists():
             time.sleep(0.25)
+        server_app.config["WELLBEING_STOP_EVENT"].set()
         close()
 
     try:

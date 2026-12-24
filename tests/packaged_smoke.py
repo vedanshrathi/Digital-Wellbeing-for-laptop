@@ -12,9 +12,30 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from contextlib import closing
+from html.parser import HTMLParser
 from pathlib import Path
+
+
+class _AssetExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.css_paths: list[str] = []
+        self.js_paths: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        if tag == "link":
+            rel = (attr_map.get("rel") or "").lower().split()
+            href = attr_map.get("href")
+            if "stylesheet" in rel and href:
+                self.css_paths.append(href)
+        elif tag == "script":
+            src = attr_map.get("src")
+            if src:
+                self.js_paths.append(src)
 
 
 def main() -> int:
@@ -35,21 +56,27 @@ def main() -> int:
         env = dict(os.environ, WELLBEING_RUNTIME_DIR=str(root / "runtime"),
                    WELLBEING_DB_PATH=str(root / "test.db"), WELLBEING_PORT=str(port), PYTHONUTF8="1")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+        )
         base = f"http://127.0.0.1:{port}"
 
         def command(action: str) -> None:
             subprocess.run([str(exe), action], env=env, creationflags=flags, check=True, timeout=50)
 
         def request(path: str, method: str = "GET", token: str | None = None,
-                    payload: dict | None = None) -> tuple[bytes, dict[str, str]]:
+                    payload: dict | None = None) -> tuple[bytes, dict[str, str], int]:
             headers = {"X-Wellbeing-Token": token} if token else {}
             body = json.dumps(payload).encode("utf-8") if payload is not None else None
             if body is not None:
                 headers["Content-Type"] = "application/json"
-            req = urllib.request.Request(base + path, data=body, headers=headers, method=method)
+            url = urllib.parse.urljoin(base + "/", path)
+            if not url.startswith(base + "/"):
+                raise RuntimeError(f"Asset or API path escaped local base URL: {path}")
+            req = urllib.request.Request(url, data=body, headers=headers, method=method)
             with opener.open(req, timeout=5) as response:
-                return response.read(), dict(response.headers.items())
+                return response.read(), dict(response.headers.items()), int(response.status)
 
         started = False
         try:
@@ -58,8 +85,9 @@ def main() -> int:
             deadline = time.monotonic() + 40
             while time.monotonic() < deadline:
                 try:
-                    health = json.loads(request("/api/health")[0])
-                    if health["tracker"] == "running":
+                    health_raw, _, health_status = request("/api/health")
+                    health = json.loads(health_raw)
+                    if health_status == 200 and health["tracker"] == "running":
                         break
                 except (OSError, urllib.error.URLError, json.JSONDecodeError):
                     time.sleep(0.5)
@@ -67,21 +95,36 @@ def main() -> int:
                 raise RuntimeError("Packaged supervisor did not become healthy")
             if health["version"] != expected_version:
                 raise RuntimeError(f"Packaged version {health['version']} does not match VERSION {expected_version}")
-            if b"Digital Wellbeing" not in request("/")[0]:
+            html_bytes, _, html_status = request("/")
+            if html_status != 200 or b"Digital Wellbeing" not in html_bytes:
                 raise RuntimeError("Packaged dashboard did not load")
-            if not request("/assets/charts.js")[0]:
-                raise RuntimeError("Packaged static assets did not load")
+            extractor = _AssetExtractor()
+            extractor.feed(html_bytes.decode("utf-8"))
+            if not extractor.css_paths or not extractor.js_paths:
+                raise RuntimeError(
+                    f"Expected CSS and JS assets in dashboard HTML, found css={extractor.css_paths} js={extractor.js_paths}"
+                )
+            for css_path in extractor.css_paths:
+                asset_bytes, asset_headers, asset_status = request(css_path)
+                ctype = asset_headers.get("Content-Type", "").lower()
+                if asset_status != 200 or not asset_bytes or "text/css" not in ctype:
+                    raise RuntimeError(f"Packaged CSS asset failed ({asset_status}, {ctype}): {css_path}")
+            for js_path in extractor.js_paths:
+                asset_bytes, asset_headers, asset_status = request(js_path)
+                ctype = asset_headers.get("Content-Type", "").lower()
+                if asset_status != 200 or not asset_bytes or "javascript" not in ctype:
+                    raise RuntimeError(f"Packaged JS asset failed ({asset_status}, {ctype}): {js_path}")
             session_info = json.loads(request("/api/session")[0])
             if session_info["version"] != expected_version:
                 raise RuntimeError("Packaged session version does not match VERSION")
             token = session_info["token"]
-            session, _ = request("/api/focus/start", "POST", token,
-                                 {"mode": "custom", "duration_mins": 2, "label": "Package test"})
+            session, _, _ = request("/api/focus/start", "POST", token,
+                                    {"mode": "custom", "duration_mins": 2, "label": "Package test"})
             session_id = json.loads(session)["id"]
             request(f"/api/focus/{session_id}/complete", "POST", token, {"completed": False})
-            backup, _ = request("/api/privacy/backup", "POST", token, {})
+            backup, _, _ = request("/api/privacy/backup", "POST", token, {})
             backup_name = json.loads(backup)["filename"]
-            raw, _ = request("/api/privacy/backups/" + backup_name)
+            raw, _, _ = request("/api/privacy/backups/" + backup_name)
             if not raw.startswith(b"SQLite format 3\x00"):
                 raise RuntimeError("Downloaded backup is not a SQLite database")
             overlay_runtime = root / "overlay-runtime"
@@ -104,7 +147,11 @@ def main() -> int:
                 (overlay_runtime / "stop").touch()
                 if overlay.wait(timeout=30) != 0:
                     raise RuntimeError("Packaged limit window did not stop cleanly")
-            print(f"Packaged version {expected_version}, startup, assets, API, focus sessions, backups, and limit window passed")
+            print(
+                f"Packaged version {expected_version}, startup, "
+                f"{len(extractor.css_paths)} CSS and {len(extractor.js_paths)} JS assets (200 OK), "
+                "API, focus sessions, backups, and limit window passed"
+            )
         finally:
             if started:
                 try:

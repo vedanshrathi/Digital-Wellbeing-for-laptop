@@ -1,6 +1,7 @@
 // ── Health / Status Pill ──────────────────────────────────────────────────────
 const GOAL_RING_CIRCUM = 2 * Math.PI * 82;
 let homeBedtimeSchedule = null;
+let homeBedtimeDirty = false;
 let homeFocusTick = null;
 let homeFocusSession = null;
 
@@ -281,8 +282,8 @@ function renderHomeBedtimeCard(schedules) {
   const endIn = document.getElementById('home-bedtime-end');
   const statusEl = document.getElementById('home-bedtime-status');
   if (toggle) toggle.checked = Boolean(found && found.enabled);
-  if (startIn && found && found.start_time && document.activeElement !== startIn) startIn.value = found.start_time;
-  if (endIn && found && found.end_time && document.activeElement !== endIn) endIn.value = found.end_time;
+  if (startIn && found && found.start_time && !homeBedtimeDirty && document.activeElement !== startIn) startIn.value = found.start_time;
+  if (endIn && found && found.end_time && !homeBedtimeDirty && document.activeElement !== endIn) endIn.value = found.end_time;
   if (statusEl) {
     const startVal = (startIn && startIn.value) || '22:30';
     const endVal = (endIn && endIn.value) || '07:00';
@@ -318,6 +319,7 @@ async function saveHomeBedtime(overrideEnabled) {
         }),
       });
     }
+    homeBedtimeDirty = false;
     toast(enabled ? `Bedtime on (${startTime}–${endTime})` : 'Bedtime off');
     await loadOverview();
   } catch (e) {
@@ -325,6 +327,15 @@ async function saveHomeBedtime(overrideEnabled) {
     toast('Could not update Bedtime: ' + e.message, true);
   }
 }
+
+(function bindHomeBedtimeInputs() {
+  ['home-bedtime-start', 'home-bedtime-end'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', () => { homeBedtimeDirty = true; });
+    el.addEventListener('change', () => { homeBedtimeDirty = true; });
+  });
+})();
 
 function renderHourly(rows) {
   const nowHour = new Date().getHours();

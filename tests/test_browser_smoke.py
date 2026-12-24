@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import tempfile
 import threading
 import unittest
@@ -24,6 +25,13 @@ except ImportError:
     sync_playwright = None
 
 
+def _browser_smoke_required() -> bool:
+    return (
+        os.environ.get("CI", "").strip().lower() in {"1", "true", "yes"}
+        or os.environ.get("REQUIRE_BROWSER_SMOKE", "").strip().lower() in {"1", "true", "yes"}
+    )
+
+
 def _launch_browser(pw):
     """Launch headless Chromium using Playwright's browser or local Edge/Chrome fallback."""
     errors: list[str] = []
@@ -35,12 +43,19 @@ def _launch_browser(pw):
             return pw.chromium.launch(**opts)
         except PlaywrightError as exc:
             errors.append(f"{channel or 'chromium'}: {exc}")
-    raise unittest.SkipTest("No headless Chromium/Edge/Chrome browser available: " + " | ".join(errors))
+    msg = "No headless Chromium/Edge/Chrome browser available: " + " | ".join(errors)
+    if _browser_smoke_required():
+        raise RuntimeError(msg)
+    raise unittest.SkipTest(msg)
 
 
-@unittest.skipUnless(sync_playwright is not None, "playwright dev dependency is not installed")
 class TestBrowserSmoke(unittest.TestCase):
     def setUp(self):
+        if sync_playwright is None:
+            msg = "playwright dev dependency is not installed"
+            if _browser_smoke_required():
+                self.fail(msg)
+            self.skipTest(msg)
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
 
@@ -73,6 +88,9 @@ class TestBrowserSmoke(unittest.TestCase):
         self.addCleanup(self._stop_server)
 
     def _stop_server(self):
+        stop_ev = self.flask_app.config.get("WELLBEING_STOP_EVENT")
+        if stop_ev is not None:
+            stop_ev.set()
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
@@ -337,3 +355,12 @@ class TestBrowserSmoke(unittest.TestCase):
 
         self.assertEqual(console_errors, [])
         self.assertEqual(db.get_all_limits(), [])
+
+
+class TestBrowserSmokeCIStrictness(unittest.TestCase):
+    def test_missing_browser_or_playwright_fails_instead_of_skipping_in_ci(self):
+        with patch.dict("os.environ", {"REQUIRE_BROWSER_SMOKE": "1"}, clear=False):
+            with patch("test_browser_smoke.sync_playwright", None):
+                inst = TestBrowserSmoke("test_all_sections_dialogs_and_main_controls_without_console_errors")
+                with self.assertRaises(AssertionError):
+                    inst.setUp()
