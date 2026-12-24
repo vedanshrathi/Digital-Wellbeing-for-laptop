@@ -134,7 +134,11 @@ class TestBrowserSmoke(unittest.TestCase):
                     lambda resp: server_errors.append(f"{resp.status} {resp.url}") if resp.status >= 500 else None,
                 )
 
-                page.goto(f"http://127.0.0.1:{self.port}/", wait_until="domcontentloaded")
+                doc_resp = page.goto(f"http://127.0.0.1:{self.port}/", wait_until="domcontentloaded")
+                csp = (doc_resp.headers or {}).get("content-security-policy", "")
+                self.assertIn("script-src 'self'", csp)
+                self.assertIn("script-src-attr 'none'", csp)
+                self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
 
                 # 1. Onboarding modal opens automatically on first run and saves cleanly
                 page.locator("#onboarding-modal.show").wait_for(state="visible", timeout=5000)

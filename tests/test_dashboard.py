@@ -11,9 +11,17 @@ class DashboardMarkup(HTMLParser):
         self.ids = {}
         self.duplicates = set()
         self.labels = set()
+        self.inline_attrs = []
+        self.inline_scripts = 0
+        self._in_inline_script = False
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
+        for name in values:
+            if name.lower().startswith("on"):
+                self.inline_attrs.append((tag, name))
+        if tag == "script" and not values.get("src"):
+            self._in_inline_script = True
         if 'id' in values:
             key = values['id']
             if key in self.ids:
@@ -21,6 +29,14 @@ class DashboardMarkup(HTMLParser):
             self.ids[key] = (tag, values)
         if tag == 'label' and values.get('for'):
             self.labels.add(values['for'])
+
+    def handle_data(self, data):
+        if self._in_inline_script and data.strip():
+            self.inline_scripts += 1
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self._in_inline_script = False
 
 
 class TestDashboardMarkup(unittest.TestCase):
@@ -44,3 +60,7 @@ class TestDashboardMarkup(unittest.TestCase):
         _, chart = self.page.ids['hourlyChart']
         self.assertEqual(chart['role'], 'img')
         self.assertIn(chart['aria-describedby'], self.page.ids)
+
+    def test_no_inline_scripts_or_event_handlers(self):
+        self.assertEqual(self.page.inline_attrs, [])
+        self.assertEqual(self.page.inline_scripts, 0)

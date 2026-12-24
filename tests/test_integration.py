@@ -467,12 +467,34 @@ class TestIntegration(unittest.TestCase):
 
         html_resp = self.client.get("/")
         self.assertEqual(html_resp.status_code, 200)
+        html_csp = html_resp.headers.get("Content-Security-Policy", "")
+        self.assertIn("script-src 'self';", html_csp)
+        self.assertIn("script-src-attr 'none';", html_csp)
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", html_csp)
         html = html_resp.get_data(as_text=True)
         self.assertIn("assets/motion.css", html)
+        self.assertIn("assets/dashboard.css", html)
         self.assertIn("assets/charts.js", html)
+        self.assertIn("assets/js/app.js", html)
         self.assertNotIn("cdnjs.cloudflare.com", html)
         self.assertNotIn("fonts.googleapis.com", html)
         html_resp.close()
+
+        for asset_path in (
+            "/assets/dashboard.css",
+            "/assets/js/state.js",
+            "/assets/js/theme.js",
+            "/assets/js/overview.js",
+            "/assets/js/analytics.js",
+            "/assets/js/limits.js",
+            "/assets/js/focus.js",
+            "/assets/js/settings.js",
+            "/assets/js/modals.js",
+            "/assets/js/app.js",
+        ):
+            asset_resp = self.client.get(asset_path)
+            self.assertEqual(asset_resp.status_code, 200, f"Missing asset {asset_path}")
+            asset_resp.close()
 
 
 if __name__ == "__main__":
