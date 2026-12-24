@@ -11,7 +11,7 @@ import logging
 import os
 import platform
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from config import VALID_ENFORCEMENT_MODES, normalize_app_id
 
@@ -33,10 +33,10 @@ def _parse_iso_utc(raw: str | None) -> datetime | None:
     if not raw:
         return None
     try:
-        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(raw)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
     except ValueError:
         return None
 
@@ -61,7 +61,7 @@ def evaluate_limit(
     Pure decision function for whether and how to enforce a limit.
     Uses consistent >= threshold comparison at 100%.
     """
-    now = now_utc or datetime.now(timezone.utc)
+    now = now_utc or datetime.now(UTC)
     app_id = normalize_app_id(app_name)
     protected_set = {normalize_app_id(x) for x in protected_apps}
 

@@ -21,7 +21,7 @@ import sqlite3
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +49,7 @@ def set_db_path(path: Path | str) -> None:
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _local_now_iso() -> str:
@@ -472,10 +472,10 @@ def get_pause_state() -> dict[str, Any]:
     if not paused_until:
         return {"paused": False, "paused_until": None}
     try:
-        target = datetime.fromisoformat(paused_until.replace("Z", "+00:00"))
+        target = datetime.fromisoformat(paused_until)
         if target.tzinfo is None:
-            target = target.replace(tzinfo=timezone.utc)
-        now = datetime.now(timezone.utc)
+            target = target.replace(tzinfo=UTC)
+        now = datetime.now(UTC)
         if target > now:
             return {"paused": True, "paused_until": target.isoformat(timespec="seconds").replace("+00:00", "Z")}
     except ValueError:
@@ -498,10 +498,10 @@ def get_tracker_health(stale_seconds: int = 20) -> dict[str, Any]:
 
     if heartbeat:
         try:
-            hb_dt = datetime.fromisoformat(heartbeat.replace("Z", "+00:00"))
+            hb_dt = datetime.fromisoformat(heartbeat)
             if hb_dt.tzinfo is None:
-                hb_dt = hb_dt.replace(tzinfo=timezone.utc)
-            age_seconds = max(0.0, (datetime.now(timezone.utc) - hb_dt).total_seconds())
+                hb_dt = hb_dt.replace(tzinfo=UTC)
+            age_seconds = max(0.0, (datetime.now(UTC) - hb_dt).total_seconds())
             if raw_status == "stopped":
                 tracker_state = "stopped"
                 tracking_state = "unavailable"
@@ -988,7 +988,7 @@ def snooze_app(app_name: str, minutes: int, daily_limit: int = 3) -> dict[str, A
     """Grant a temporary snooze window subject to the daily snooze budget."""
     app_id = normalize_app_id(app_name)
     today_str = date.today().isoformat()
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     snoozed_until = (now_utc + timedelta(minutes=minutes)).isoformat(timespec="seconds").replace("+00:00", "Z")
 
     with get_connection() as con:
@@ -1022,7 +1022,7 @@ def snooze_app(app_name: str, minutes: int, daily_limit: int = 3) -> dict[str, A
 
 def set_app_override(app_name: str, minutes: int = 30) -> str:
     app_id = normalize_app_id(app_name)
-    until = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat(timespec="seconds").replace("+00:00", "Z")
+    until = (datetime.now(UTC) + timedelta(minutes=minutes)).isoformat(timespec="seconds").replace("+00:00", "Z")
     with get_connection() as con:
         con.execute(
             """
@@ -1191,9 +1191,9 @@ def get_today_focus_minutes() -> int:
         if not raw:
             continue
         try:
-            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            dt = datetime.fromisoformat(raw)
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=UTC)
             if dt.astimezone().date() == today_local:
                 total += int(r["duration_mins"] or 0)
         except ValueError:
@@ -1691,8 +1691,8 @@ def get_app_detail(app_name: str, days: int = 14) -> dict[str, Any]:
 
 
 def _focus_datetime(raw: str) -> datetime:
-    dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    dt = datetime.fromisoformat(raw)
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
 
 
 def _focus_deadline(row: sqlite3.Row) -> datetime:
@@ -1703,7 +1703,7 @@ def _focus_deadline(row: sqlite3.Row) -> datetime:
 
 def refresh_focus_sessions() -> None:
     """Complete elapsed sessions even if the dashboard was closed."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with get_connection() as con:
         con.execute("BEGIN IMMEDIATE")
         rows = con.execute("SELECT * FROM focus_sessions WHERE ended_at IS NULL AND paused_at IS NULL").fetchall()
@@ -1716,7 +1716,7 @@ def refresh_focus_sessions() -> None:
 
 def set_focus_paused(session_id: int, paused: bool) -> dict[str, Any] | None:
     refresh_focus_sessions()
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(UTC).replace(microsecond=0)
     with get_connection() as con:
         con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT * FROM focus_sessions WHERE id = ? AND ended_at IS NULL", (session_id,)).fetchone()
@@ -1745,7 +1745,7 @@ def get_active_focus_session() -> dict[str, Any] | None:
         ).fetchone()
     if row is None:
         return None
-    reference = _focus_datetime(row["paused_at"]) if row["paused_at"] else datetime.now(timezone.utc)
+    reference = _focus_datetime(row["paused_at"]) if row["paused_at"] else datetime.now(UTC)
     remaining = max(0, int((_focus_deadline(row) - reference).total_seconds() + 0.999))
     return {**dict(row), "completed": bool(row["completed"]), "remaining_seconds": remaining}
 

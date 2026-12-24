@@ -137,9 +137,8 @@ def safe_eval_arith(expr: str) -> int:
         if isinstance(node, ast.BinOp) and type(node.op) in _ALLOWED_BINOPS:
             left = _eval(node.left)
             right = _eval(node.right)
-            if isinstance(node.op, ast.FloorDiv):
-                if right == 0 or left % right != 0:
-                    raise ValueError("Non-exact division in BODMAS generator")
+            if isinstance(node.op, ast.FloorDiv) and (right == 0 or left % right != 0):
+                raise ValueError("Non-exact division in BODMAS generator")
             if isinstance(node.op, ast.Pow) and (right < 0 or right > 3):
                 raise ValueError("Unsupported exponent")
             return int(_ALLOWED_BINOPS[type(node.op)](left, right))
@@ -478,7 +477,7 @@ def _optional_llm_questions(
                 isinstance(q.get("question"), str)
                 and isinstance(opts, list)
                 and len(opts) == 4
-                and len(set(str(o) for o in opts)) == 4
+                and len({str(o) for o in opts}) == 4
                 and isinstance(ci, int)
                 and 0 <= ci <= 3
             ):

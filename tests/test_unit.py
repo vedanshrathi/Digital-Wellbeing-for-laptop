@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -31,9 +31,8 @@ class TestConfigAndNormalization(unittest.TestCase):
     def test_loopback_port_environment_override_is_validated(self):
         with patch.dict("os.environ", {"WELLBEING_PORT": "54321"}):
             self.assertEqual(config.parse_config({}).server.port, 54321)
-        with patch.dict("os.environ", {"WELLBEING_PORT": "70000"}):
-            with self.assertRaises(ValueError):
-                config.parse_config({})
+        with patch.dict("os.environ", {"WELLBEING_PORT": "70000"}), self.assertRaises(ValueError):
+            config.parse_config({})
 
     def test_reject_invalid_thresholds(self):
         with self.assertRaises(ValueError):
@@ -111,7 +110,7 @@ class TestEnforcement(unittest.TestCase):
         self.assertEqual(d_exact.action, "notify")
 
     def test_disabled_and_protected_and_snoozed(self):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         future = (now + timedelta(minutes=5)).isoformat()
         self.assertEqual(enforcement.evaluate_limit("chrome", 9999, 10, False, "graceful_close").action, "none")
         self.assertEqual(

@@ -19,7 +19,7 @@ import subprocess
 import threading
 import time
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -361,11 +361,11 @@ def create_app(
         if not isinstance(body, dict):
             return _error("JSON object required")
         mode = body.get("mode", "minutes")
-        now_utc = datetime.now(timezone.utc)
+        now_utc = datetime.now(UTC)
         if mode == "tomorrow":
             local_tomorrow = datetime.combine(date.today() + timedelta(days=1), datetime.min.time())
             local_tz = datetime.now().astimezone().tzinfo
-            target_utc = local_tomorrow.replace(tzinfo=local_tz).astimezone(timezone.utc)
+            target_utc = local_tomorrow.replace(tzinfo=local_tz).astimezone(UTC)
         else:
             minutes = validate_int_range(body.get("minutes", 15), "minutes", 1, 1440)
             target_utc = now_utc + timedelta(minutes=minutes)
@@ -749,7 +749,7 @@ def create_app(
 
         if graded["passed"]:
             grant_token = secrets.token_urlsafe(24)
-            expires_dt = datetime.now(timezone.utc) + timedelta(minutes=cfg.quiz.grant_ttl_minutes)
+            expires_dt = datetime.now(UTC) + timedelta(minutes=cfg.quiz.grant_ttl_minutes)
             grant_expires_at = expires_dt.isoformat(timespec="seconds").replace("+00:00", "Z")
             auto_apply = bool(body.get("auto_apply", True))
             saved = db.finalize_quiz_attempt(
@@ -1130,7 +1130,7 @@ def create_app(
                         "level": e["level"] if e["level"] in {"info", "warn", "exceeded", "error"} else "other"}
                        for e in recent]
         bundle = {
-            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "generated_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "version": cfg.app.version,
             "schema_version": schema_version,
             "api": "healthy",

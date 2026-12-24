@@ -109,4 +109,4 @@ def clamp_elapsed_seconds(raw_elapsed: float, max_delta_seconds: float) -> int:
         return 0
     if raw_elapsed > max_delta_seconds:
         return 0
-    return int(round(raw_elapsed))
+    return round(raw_elapsed)

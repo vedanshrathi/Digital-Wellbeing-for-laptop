@@ -19,7 +19,7 @@ import signal
 import subprocess
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import db
 from alerts import check_and_fire_alerts, notify
@@ -201,7 +201,7 @@ class SessionBuffer:
             return None
 
         now_local = datetime.now().isoformat(timespec="seconds")
-        now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        now_utc = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
         daily: dict[tuple[str, str], int] = {}
         hourly_rows: list[tuple[str, str, int, int]] = []

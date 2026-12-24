@@ -12,12 +12,11 @@ import logging
 import os
 import platform
 import sys
+import tomllib
 from dataclasses import dataclass, field
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
-
-import tomllib
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG_PATH = BASE_DIR / "config.toml"
@@ -220,8 +219,7 @@ def normalize_app_id(app_name: str) -> str:
     if not app_name:
         return "unknown"
     cleaned = " ".join(app_name.strip().split()).lower()
-    if cleaned.endswith(".exe"):
-        cleaned = cleaned[:-4]
+    cleaned = cleaned.removesuffix(".exe")
     return cleaned or "unknown"
 
 

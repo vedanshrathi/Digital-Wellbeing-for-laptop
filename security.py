@@ -81,9 +81,7 @@ def is_allowed_host(host_header: str | None, expected_port: int | None = None) -
 
     if hostname not in LOOPBACK_HOSTS:
         return False
-    if expected_port is not None and port is not None and port != expected_port:
-        return False
-    return True
+    return not (expected_port is not None and port is not None and port != expected_port)
 
 
 def is_allowed_origin(origin_header: str | None, expected_port: int | None = None) -> bool:
@@ -103,9 +101,7 @@ def is_allowed_origin(origin_header: str | None, expected_port: int | None = Non
     if hostname not in LOOPBACK_HOSTS:
         return False
     effective_port = port if port is not None else (443 if parsed.scheme == "https" else 80)
-    if expected_port is not None and effective_port != expected_port:
-        return False
-    return True
+    return not (expected_port is not None and effective_port != expected_port)
 
 
 # ── Sliding-Window Rate Limiter ──────────────────────────────────────────────
