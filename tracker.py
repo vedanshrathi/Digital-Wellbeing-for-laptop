@@ -39,6 +39,7 @@ from enforcement import EnforcementDecision, request_graceful_close
 from idle import clamp_elapsed_seconds, get_idle_seconds, is_session_locked
 from services import (
     BreakReminderTracker,
+    bedtime_notices,
     is_in_quiet_hours,
     scheduled_notices,
 )
@@ -520,6 +521,9 @@ def run() -> None:
         schedules = db.get_schedules()
         quiet = is_in_quiet_hours(schedules)
         for notice in scheduled_notices(schedules):
+            if db.claim_schedule_notice(notice["id"], notice["occurrence"]):
+                notify("Wellbeing", "info", notice["title"], notice["body"], send_os=cfg.notifications.enabled)
+        for notice in bedtime_notices(schedules):
             if db.claim_schedule_notice(notice["id"], notice["occurrence"]):
                 notify("Wellbeing", "info", notice["title"], notice["body"], send_os=cfg.notifications.enabled)
         break_cfg = db.get_user_setting("break_reminders", None)

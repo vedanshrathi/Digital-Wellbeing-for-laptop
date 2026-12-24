@@ -1697,6 +1697,30 @@ def toggle_schedule(schedule_id: int, enabled: bool) -> bool:
         return cur.rowcount > 0
 
 
+def update_schedule(
+    schedule_id: int,
+    *,
+    enabled: bool | None = None,
+    start_time: str | None = None,
+    end_time: str | None = None,
+    days_of_week: str | None = None,
+) -> dict[str, Any] | None:
+    with get_connection() as con:
+        row = con.execute("SELECT * FROM schedules WHERE id = ?", (int(schedule_id),)).fetchone()
+        if row is None:
+            return None
+        next_enabled = int(bool(enabled)) if enabled is not None else int(row["enabled"])
+        next_start = start_time if start_time is not None else row["start_time"]
+        next_end = end_time if end_time is not None else row["end_time"]
+        next_days = days_of_week if days_of_week is not None else row["days_of_week"]
+        con.execute(
+            "UPDATE schedules SET enabled = ?, start_time = ?, end_time = ?, days_of_week = ? WHERE id = ?",
+            (next_enabled, next_start, next_end, next_days, int(schedule_id)),
+        )
+        updated = con.execute("SELECT * FROM schedules WHERE id = ?", (int(schedule_id),)).fetchone()
+    return {**dict(updated), "enabled": bool(updated["enabled"])} if updated else None
+
+
 def delete_schedule(schedule_id: int) -> bool:
     with get_connection() as con:
         cur = con.execute("DELETE FROM schedules WHERE id = ?", (int(schedule_id),))

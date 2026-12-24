@@ -497,5 +497,44 @@ class TestIntegration(unittest.TestCase):
             asset_resp.close()
 
 
+    def test_bedtime_schedule_times_update_and_reached_limit_status(self):
+        sched = self.client.post(
+            "/api/schedules",
+            json={
+                "name": "Bedtime",
+                "schedule_type": "wind_down",
+                "days_of_week": "mon,tue,wed,thu,fri,sat,sun",
+                "start_time": "22:30",
+                "end_time": "07:00",
+                "enabled": True,
+            },
+            headers=self.auth_headers,
+        )
+        self.assertEqual(sched.status_code, 201)
+        sid = sched.get_json()["id"]
+        bad = self.client.patch(f"/api/schedules/{sid}", json={"start_time": "99:99"}, headers=self.auth_headers)
+        self.assertEqual(bad.status_code, 400)
+        upd = self.client.patch(
+            f"/api/schedules/{sid}",
+            json={"enabled": False, "start_time": "23:00", "end_time": "06:30"},
+            headers=self.auth_headers,
+        )
+        self.assertEqual(upd.status_code, 200)
+        self.assertEqual(upd.get_json()["start_time"], "23:00")
+        self.assertEqual(upd.get_json()["end_time"], "06:30")
+        self.assertFalse(upd.get_json()["enabled"])
+
+        today = date.today().isoformat()
+        with db.get_connection() as con:
+            con.execute("INSERT INTO usage (app_name, date, seconds) VALUES (?, ?, ?)", ("Chrome", today, 1800))
+        db.upsert_limit("Chrome", 30, True, "block", "Browsing")
+        today_rows = self.client.get("/api/today").get_json()
+        self.assertTrue(today_rows[0]["limit_reached"])
+        self.assertEqual(today_rows[0]["reset_at"], "midnight")
+        limits_rows = self.client.get("/api/limits").get_json()
+        self.assertTrue(limits_rows[0]["limit_reached"])
+        self.assertEqual(limits_rows[0]["reset_at"], "midnight")
+
+
 if __name__ == "__main__":
     unittest.main()

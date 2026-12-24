@@ -112,6 +112,27 @@ def scheduled_notices(schedules: list[dict[str, Any]], now: datetime | None = No
     return notices
 
 
+def bedtime_notices(schedules: list[dict[str, Any]], now: datetime | None = None) -> list[dict[str, Any]]:
+    """Describe active wind_down windows for a single nightly start reminder."""
+    dt = now or datetime.now()
+    notices = []
+    for schedule in schedules:
+        if schedule.get("schedule_type") != "wind_down":
+            continue
+        occurrence = schedule_occurrence_date(schedule, dt)
+        if occurrence:
+            end_time = str(schedule.get("end_time") or "07:00")
+            notices.append(
+                {
+                    "id": schedule["id"],
+                    "occurrence": occurrence.isoformat(),
+                    "title": f"Bedtime started - {schedule['name']}",
+                    "body": f"Quiet hours active until {end_time}. Non-urgent reminders are paused.",
+                }
+            )
+    return notices
+
+
 def get_scheduled_limit_override(
     app_name: str,
     schedules: list[dict[str, Any]],

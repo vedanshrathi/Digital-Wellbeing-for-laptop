@@ -425,6 +425,9 @@ def create_app(
     @flask_app.get("/api/today")
     def today():
         rows = db.get_today_usage()
+        locks = limit_policy.refresh()
+        app_locks = {r["target"]: r for r in locks if r["scope"] == "app"}
+        cat_locks = {r["target"]: r for r in locks if r["scope"] == "category"}
         result = []
         for r in rows:
             pct = 0.0
@@ -435,6 +438,8 @@ def create_app(
                 pct = round(r["seconds"] / limit_secs * 100.0, 1)
                 over = r["seconds"] >= limit_secs
                 remaining_mins = max(0.0, round((limit_secs - r["seconds"]) / 60.0, 1))
+            lock = app_locks.get(r["app_id"]) or cat_locks.get(str(r["category"] or "").casefold())
+            limit_reached = bool(lock)
             result.append(
                 {
                     "app_id": r["app_id"],
@@ -448,7 +453,10 @@ def create_app(
                     "enabled": bool(r["enabled"]),
                     "enforcement_mode": r["enforcement_mode"],
                     "pct": pct,
-                    "over_limit": over,
+                    "over_limit": over or limit_reached,
+                    "limit_reached": limit_reached,
+                    "latched_level": lock["level"] if lock else None,
+                    "reset_at": "midnight" if limit_reached else None,
                     "remaining_mins": remaining_mins,
                     "last_seen": r["last_seen"],
                     "snoozed_until": r["snoozed_until"],
@@ -613,7 +621,16 @@ def create_app(
 
     @flask_app.get("/api/limits")
     def get_limits():
-        return jsonify(db.get_all_limits())
+        locks = limit_policy.refresh()
+        app_locks = {r["target"]: r for r in locks if r["scope"] == "app"}
+        cat_locks = {r["target"]: r for r in locks if r["scope"] == "category"}
+        items = db.get_all_limits()
+        for item in items:
+            lock = app_locks.get(item["app_id"]) or cat_locks.get(str(item.get("category") or "").casefold())
+            item["limit_reached"] = bool(lock)
+            item["latched_level"] = lock["level"] if lock else None
+            item["reset_at"] = "midnight" if lock else None
+        return jsonify(items)
 
     @flask_app.post("/api/limits")
     @protect_limits
@@ -1120,12 +1137,36 @@ def create_app(
     @protect_limits
     def update_schedule(schedule_id: int):
         body = request.get_json(silent=True) or {}
-        if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+        if not isinstance(body, dict):
+            return _error("JSON object required")
+        if "enabled" in body and not isinstance(body["enabled"], bool):
             return _error("'enabled' boolean required")
-        ok = db.toggle_schedule(schedule_id, bool(body["enabled"]))
-        if not ok:
+        start_t = None
+        end_t = None
+        days = None
+        try:
+            if "start_time" in body:
+                start_t = str(body["start_time"]).strip()
+                parse_hhmm(start_t)
+            if "end_time" in body:
+                end_t = str(body["end_time"]).strip()
+                parse_hhmm(end_t)
+            if "days_of_week" in body:
+                days = validate_days_of_week(str(body["days_of_week"]))
+        except ValueError as exc:
+            return _error(str(exc), 400)
+        if "enabled" not in body and start_t is None and end_t is None and days is None:
+            return _error("Provide 'enabled', 'start_time', 'end_time', or 'days_of_week'")
+        updated = db.update_schedule(
+            schedule_id,
+            enabled=body["enabled"] if "enabled" in body else None,
+            start_time=start_t,
+            end_time=end_t,
+            days_of_week=days,
+        )
+        if updated is None:
             return _error("Schedule not found", 404)
-        return jsonify({"id": schedule_id, "enabled": bool(body["enabled"])})
+        return jsonify(updated)
 
     @flask_app.delete("/api/schedules/<int:schedule_id>")
     @protect_limits

@@ -234,6 +234,9 @@ class TestSchedulesBreaksAndRedaction(unittest.TestCase):
         notices = services.scheduled_notices([focus], now)
         self.assertEqual([(n["id"], n["occurrence"]) for n in notices], [(1, "2026-12-28")])
         self.assertEqual(services.scheduled_notices([focus, quiet], now), [])
+        bedtime = services.bedtime_notices([focus, quiet], now)
+        self.assertEqual([(n["id"], n["occurrence"]) for n in bedtime], [(2, "2026-12-28")])
+        self.assertIn("Bedtime started", bedtime[0]["title"])
 
     def test_break_intervals_reset_on_quiet_and_config_change(self):
         br = services.BreakReminderTracker(eye_rest_mins=1, stretch_mins=0, hydration_mins=0)
