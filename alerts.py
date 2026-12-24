@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import platform
+import sqlite3
 import subprocess
 
 from config import load_config
@@ -47,7 +48,7 @@ def _os_notify(title: str, body: str) -> None:
             log.debug("OS notifications not supported on %s", OS)
     except FileNotFoundError as exc:
         log.debug("Notification backend missing: %s", exc)
-    except Exception as exc:
+    except (OSError, RuntimeError, ImportError, AttributeError, subprocess.SubprocessError) as exc:
         log.warning("OS notification failed: %s", exc)
 
 
@@ -61,7 +62,7 @@ def _browser_notify(app_name: str, level: str, title: str, body: str) -> None:
             title=title,
             body=body,
         )
-    except Exception as exc:
+    except (sqlite3.Error, OSError, TypeError, ValueError) as exc:
         log.warning("Failed to publish alert event to DB: %s", exc)
 
 

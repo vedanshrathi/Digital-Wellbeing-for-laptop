@@ -32,7 +32,12 @@ from config import (
 )
 from enforcement import evaluate_limit, request_graceful_close
 from idle import clamp_elapsed_seconds, get_idle_seconds, is_session_locked
-from services import BreakReminderTracker, get_scheduled_limit_override, is_in_quiet_hours, scheduled_notices
+from services import (
+    BreakReminderTracker,
+    get_scheduled_limit_override,
+    is_in_quiet_hours,
+    scheduled_notices,
+)
 
 OS = platform.system()
 log = setup_logging("tracker", log_file=RUNTIME_DIR / "tracker-app.log")
@@ -60,7 +65,7 @@ def get_active_app_info() -> ActiveApp:
             return _macos_active()
         if OS == "Windows":
             return _windows_active()
-    except Exception as exc:
+    except (OSError, ImportError, AttributeError, ValueError, subprocess.SubprocessError) as exc:
         log.debug("Window probe error: %s", exc)
     return ActiveApp("Unknown")
 
@@ -82,17 +87,23 @@ def _linux_active() -> ActiveApp:
             timeout=2,
         ).strip()
         pid = int(raw_pid) if raw_pid else None
-    except Exception:
+    except (OSError, ValueError, subprocess.SubprocessError):
         pid = None
 
     if pid:
+        psutil = None
         try:
-            import psutil  # type: ignore
+            import psutil as _psutil  # type: ignore
 
-            return ActiveApp(psutil.Process(pid).name(), pid=pid)
-        except Exception:
-            # Process metadata may be unavailable. Window titles can contain private data.
-            pass
+            psutil = _psutil
+        except ImportError:
+            psutil = None
+        if psutil is not None:
+            try:
+                return ActiveApp(psutil.Process(pid).name(), pid=pid)
+            except (psutil.Error, OSError) as exc:
+                # Process metadata may be unavailable. Window titles can contain private data.
+                log.debug("Linux process lookup failed for pid=%s: %s", pid, exc)
     return ActiveApp("Unknown", pid=pid)
 
 
@@ -108,8 +119,8 @@ def _macos_active() -> ActiveApp:
 
 def _windows_active() -> ActiveApp:
     import psutil  # type: ignore
-    import win32process  # type: ignore
     import win32gui  # type: ignore
+    import win32process  # type: ignore
 
     hwnd = win32gui.GetForegroundWindow()
     if not hwnd:

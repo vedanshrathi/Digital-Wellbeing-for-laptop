@@ -43,7 +43,7 @@ def set_startup_enabled(enabled: bool) -> bool:
     if not supported():
         raise NotImplementedError("Login startup is currently supported on Windows only")
     if not isinstance(enabled, bool):
-        raise ValueError("enabled must be a boolean")
+        raise TypeError("enabled must be a boolean")
     import winreg
 
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:

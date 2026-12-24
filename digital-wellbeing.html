@@ -575,6 +575,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
             <div class="card-header" style="margin-top:18px"><span class="card-title">Data Controls</span></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
               <button class="btn btn-sm" onclick="createBackup()">Create DB Backup</button>
+              <a class="btn btn-sm" href="/api/privacy/export" download>Full Data Export (JSON)</a>
               <button class="btn btn-sm" onclick="exportData('csv')">Export Today CSV</button>
               <button class="btn btn-sm" onclick="exportData('json')">Export Today JSON</button>
             </div>
@@ -1931,6 +1932,7 @@ async function loadSettings() {
       <div class="kv-row"><span class="kv-key">Database size</span><span class="kv-val">${Math.round(privacy.database_size_bytes / 1024)} KB</span></div>
       <p style="font-size:12px;color:var(--text2);margin-top:10px"><strong>Collected:</strong> ${esc(privacy.collected_data.join('; '))}.</p>
       <p style="font-size:12px;color:var(--text2);margin-top:6px"><strong>Not collected:</strong> ${esc(privacy.not_collected.join('; '))}.</p>
+      ${Array.isArray(privacy.outbound_network) && privacy.outbound_network.length ? `<p style="font-size:12px;color:var(--text2);margin-top:6px"><strong>Optional outbound requests:</strong> ${esc(privacy.outbound_network.join('; '))}.</p>` : ''}
     `;
   } catch (e) { toast('Failed to load settings: ' + e.message, true); }
 }
@@ -2053,10 +2055,10 @@ async function deleteRange() {
   const start = document.getElementById('del-start').value;
   const end = document.getElementById('del-end').value;
   if (!start || !end || start > end) { toast('Select a valid date range', true); return; }
-  if (!confirm(`Permanently delete usage, alerts, events and focus sessions from ${start} to ${end}? Existing backups will remain.`)) return;
+  if (!confirm(`Permanently delete usage, alerts, events, focus sessions and quiz history from ${start} to ${end}? Existing backups will remain.`)) return;
   try {
     const res = await apiFetch('/privacy/delete-range', { method: 'POST', body: JSON.stringify({ start, end }) });
-    toast(`Deleted ${res.usage_deleted} usage rows and ${res.focus_deleted} focus sessions`);
+    toast(`Deleted ${res.usage_deleted} usage rows, ${res.focus_deleted} focus sessions and ${res.quiz_deleted ?? 0} quiz attempts`);
     loadSettings();
   } catch (e) { toast(e.message, true); }
 }

@@ -72,11 +72,64 @@ class TestIntegration(unittest.TestCase):
         today = date.today().isoformat()
         db.publish_event("alert", "PrivateApp")
         db.start_focus_session(25, label="Private label")
+        attempt = db.create_quiz_attempt(
+            "Google Chrome",
+            mode="bodmas",
+            topic="bodmas",
+            difficulty="easy",
+            requested_extra_mins=15,
+            questions=[{"question": "1+1", "options": ["1", "2", "3", "4"], "correct_index": 1, "kind": "bodmas"}],
+            pass_threshold=1,
+        )
         result = self.client.post("/api/privacy/delete-range", json={"start": today, "end": today},
                                   headers=self.auth_headers).get_json()
         self.assertEqual(result["events_deleted"], 1)
         self.assertEqual(result["focus_deleted"], 1)
+        self.assertEqual(result["quiz_deleted"], 1)
         self.assertEqual(db.get_focus_sessions(), [])
+        self.assertIsNone(db.get_quiz_attempt(attempt["attempt_id"]))
+
+    def test_full_privacy_export_and_erasure_and_summary(self):
+        today = date.today().isoformat()
+        with db.get_connection() as con:
+            con.execute("INSERT INTO usage (app_name, date, seconds) VALUES (?, ?, ?)", ("Chrome", today, 120))
+        attempt = db.create_quiz_attempt(
+            "Google Chrome",
+            mode="bodmas",
+            topic="bodmas",
+            difficulty="easy",
+            requested_extra_mins=15,
+            questions=[{"question": "2+2", "options": ["3", "4", "5", "6"], "correct_index": 1, "kind": "bodmas"}],
+            pass_threshold=1,
+        )
+        db.finalize_quiz_attempt(
+            attempt["attempt_id"],
+            answers=[1],
+            score=1,
+            passed=True,
+            grant_token="secret-grant-xyz",
+            grant_expires_at=today + "T23:59:59Z",
+        )
+
+        summary = self.client.get("/api/privacy/summary").get_json()
+        self.assertIn("outbound_network", summary)
+        self.assertTrue(any("Quiz Gate" in item for item in summary["collected_data"]))
+
+        resp = self.client.get("/api/privacy/export")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("attachment", resp.headers.get("Content-Disposition", ""))
+        raw = resp.get_data(as_text=True)
+        self.assertNotIn("secret-grant-xyz", raw)
+        payload = resp.get_json()
+        self.assertEqual(len(payload["data"]["usage"]), 1)
+        self.assertEqual(len(payload["data"]["quiz_attempts"]), 1)
+        self.assertNotIn("grant_token", payload["data"]["quiz_attempts"][0])
+
+        deleted = self.client.post("/api/privacy/delete-all", json={"confirm": "DELETE_ALL"},
+                                   headers=self.auth_headers).get_json()
+        self.assertTrue(deleted["deleted"])
+        self.assertEqual(deleted["quiz_deleted"], 1)
+        self.assertEqual(db.export_all_user_data()["data"]["quiz_attempts"], [])
 
     def test_retention_keeps_today_and_removes_older_sessions(self):
         old = (date.today() - timedelta(days=3)).isoformat()
@@ -86,9 +139,16 @@ class TestIntegration(unittest.TestCase):
             con.execute("INSERT INTO usage (app_name, date, seconds) VALUES (?, ?, ?)", ("New", today, 60))
             con.execute("INSERT INTO focus_sessions (mode, duration_mins, started_at, ended_at) VALUES (?, ?, ?, ?)",
                         ("custom", 10, old + "T12:00:00Z", old + "T12:10:00Z"))
+            con.execute(
+                """INSERT INTO quiz_attempts
+                   (app_id, app_name, mode, topic, difficulty, requested_extra_mins, questions_json, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                ("oldapp", "OldApp", "bodmas", "bodmas", "easy", 15, "[]", old + "T12:00:00Z"),
+            )
         counts = db.prune_old_data(1)
         self.assertEqual(counts["usage_deleted"], 1)
         self.assertEqual(counts["focus_deleted"], 1)
+        self.assertEqual(counts["quiz_deleted"], 1)
         self.assertEqual(db.get_today_usage()[0]["app_name"], "New")
 
     def test_backup_download_rejects_invalid_names_and_corrupt_files(self):

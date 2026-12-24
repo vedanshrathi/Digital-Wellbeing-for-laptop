@@ -27,7 +27,7 @@ def get_idle_seconds() -> float:
             return _linux_idle_seconds()
         if OS == "Darwin":
             return _macos_idle_seconds()
-    except Exception as exc:
+    except (OSError, ImportError, AttributeError, ValueError, subprocess.SubprocessError) as exc:
         log.debug("Idle check unavailable: %s", exc)
     return 0.0
 
@@ -95,7 +95,7 @@ def is_session_locked() -> bool:
             return True
         user32.CloseDesktop(hdesk)
         return False
-    except Exception as exc:
+    except (OSError, AttributeError) as exc:
         log.debug("Lock check unavailable: %s", exc)
         return False
 

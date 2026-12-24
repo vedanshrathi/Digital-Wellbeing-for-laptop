@@ -95,62 +95,80 @@ def _rotate_log_if_large(log_path: Path, max_bytes: int = MAX_LOG_BYTES) -> None
 def _pid_running(pid: int | None, expected_marker: str | None = None) -> bool:
     if not pid or pid <= 0:
         return False
+    psutil = None
     try:
-        import psutil  # type: ignore
+        import psutil as _psutil  # type: ignore
 
-        if not psutil.pid_exists(pid):
-            return False
-        proc = psutil.Process(pid)
-        if not proc.is_running() or proc.status() == psutil.STATUS_ZOMBIE:
-            return False
-        if FROZEN and Path(proc.exe()).resolve() != Path(sys.executable).resolve():
-            return False
-        if expected_marker:
-            cmdline = " ".join(proc.cmdline()).lower()
-            return expected_marker.lower() in cmdline
-        return True
-    except Exception:
-        if expected_marker:
-            # Never authorize termination using a PID alone.
-            return False
-        if os.name == "nt":
-            result = subprocess.run(
-                ["tasklist", "/FI", f"PID eq {pid}"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            return str(pid) in result.stdout
+        psutil = _psutil
+    except ImportError:
+        psutil = None
+
+    if psutil is not None:
         try:
-            os.kill(pid, 0)
+            if not psutil.pid_exists(pid):
+                return False
+            proc = psutil.Process(pid)
+            if not proc.is_running() or proc.status() == psutil.STATUS_ZOMBIE:
+                return False
+            if FROZEN and Path(proc.exe()).resolve() != Path(sys.executable).resolve():
+                return False
+            if expected_marker:
+                cmdline = " ".join(proc.cmdline()).lower()
+                return expected_marker.lower() in cmdline
             return True
-        except OSError:
-            return False
+        except (psutil.Error, OSError):
+            if expected_marker:
+                # Never authorize termination using a PID alone.
+                return False
+    elif expected_marker:
+        # Never authorize termination using a PID alone.
+        return False
+
+    if os.name == "nt":
+        result = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return str(pid) in result.stdout
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
 
 
 def _terminate_pid(pid: int | None, expected_marker: str | None = None) -> None:
     if not pid or not _pid_running(pid, expected_marker=expected_marker):
         return
+    psutil = None
     try:
-        import psutil  # type: ignore
+        import psutil as _psutil  # type: ignore
 
-        proc = psutil.Process(pid)
-        children = proc.children(recursive=True)
-        for child in children:
-            try:
-                child.terminate()
-            except psutil.NoSuchProcess:
-                pass
-        proc.terminate()
-        _gone, alive = psutil.wait_procs([proc, *children], timeout=8)
-        for rem in alive:
-            try:
-                rem.kill()
-            except psutil.NoSuchProcess:
-                pass
-        return
-    except Exception:
-        pass
+        psutil = _psutil
+    except ImportError:
+        psutil = None
+
+    if psutil is not None:
+        try:
+            proc = psutil.Process(pid)
+            children = proc.children(recursive=True)
+            for child in children:
+                try:
+                    child.terminate()
+                except psutil.NoSuchProcess:
+                    pass
+            proc.terminate()
+            _gone, alive = psutil.wait_procs([proc, *children], timeout=8)
+            for rem in alive:
+                try:
+                    rem.kill()
+                except psutil.NoSuchProcess:
+                    pass
+            return
+        except (psutil.Error, OSError) as exc:
+            print(f"[supervisor] psutil termination fallback for pid={pid}: {exc}", file=sys.stderr)
 
     if os.name == "nt":
         subprocess.run(
@@ -469,6 +487,7 @@ def main() -> None:
         start()
         if FROZEN and len(sys.argv) == 1:
             import webbrowser
+
             from config import load_config
 
             cfg = load_config()

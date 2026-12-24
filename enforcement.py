@@ -120,22 +120,27 @@ def request_graceful_close(pid: int | None, hwnd: int | None = None) -> bool:
 
     try:
         if OS == "Windows":
+            import pywintypes  # type: ignore
             import win32con  # type: ignore
             import win32gui  # type: ignore
             import win32process  # type: ignore
 
-            target_hwnd = hwnd or win32gui.GetForegroundWindow()
-            if not target_hwnd or win32gui.GetForegroundWindow() != target_hwnd:
+            try:
+                target_hwnd = hwnd or win32gui.GetForegroundWindow()
+                if not target_hwnd or win32gui.GetForegroundWindow() != target_hwnd:
+                    return False
+                _, fg_pid = win32process.GetWindowThreadProcessId(target_hwnd)
+                if fg_pid != pid:
+                    return False
+                win32gui.PostMessage(target_hwnd, win32con.WM_CLOSE, 0, 0)
+                log.info("Sent graceful WM_CLOSE to foreground hwnd=%s pid=%s", target_hwnd, pid)
+                return True
+            except pywintypes.error as exc:
+                log.warning("Graceful close Win32 error for pid=%s: %s", pid, exc)
                 return False
-            _, fg_pid = win32process.GetWindowThreadProcessId(target_hwnd)
-            if fg_pid != pid:
-                return False
-            win32gui.PostMessage(target_hwnd, win32con.WM_CLOSE, 0, 0)
-            log.info("Sent graceful WM_CLOSE to foreground hwnd=%s pid=%s", target_hwnd, pid)
-            return True
 
         # A process signal cannot guarantee a save prompt or target one window.
         log.info("Window close is unavailable on %s; using notification only", OS)
-    except Exception as exc:
+    except (OSError, RuntimeError, ImportError, AttributeError, ValueError) as exc:
         log.warning("Graceful close request failed for pid=%s: %s", pid, exc)
     return False

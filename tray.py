@@ -51,8 +51,8 @@ def run_tray() -> None:
             r = sess.get(f"{base_url}/api/session", timeout=3)
             if r.ok:
                 return sess, r.json().get("token")
-        except Exception:
-            pass
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            return sess, None
         return sess, None
 
     def _get_status_label(_item) -> str:
@@ -61,7 +61,7 @@ def run_tray() -> None:
             s = requests.get(f"{base_url}/api/stats", timeout=2).json()
             total = _fmt_mins(int(s["today"]["total_seconds"]))
             return f"Today: {total} ({h['tracking']})"
-        except Exception:
+        except (requests.RequestException, ValueError, KeyError, TypeError):
             return "Service offline"
 
     def _open_dashboard(_icon, _item):

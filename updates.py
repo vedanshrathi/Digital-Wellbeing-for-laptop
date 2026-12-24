@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import base64
+import hashlib
 import json
 import os
 import re
@@ -39,7 +39,7 @@ def _json_request(url: str) -> dict:
         raise ValueError("Release metadata exceeds the allowed size")
     result = json.loads(raw.decode("utf-8"))
     if not isinstance(result, dict):
-        raise ValueError("Unexpected release response")
+        raise TypeError("Unexpected release response")
     return result
 
 
@@ -113,7 +113,7 @@ def _download(url: str, destination: Path) -> None:
 def _powershell(script: str, *, timeout: int = 30) -> subprocess.CompletedProcess:
     encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
     return subprocess.run(["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+                          check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
 
 
 def _verify_authenticode(path: Path, expected_thumbprint: str) -> None:

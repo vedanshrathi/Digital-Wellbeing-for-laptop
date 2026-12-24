@@ -16,6 +16,7 @@ import logging
 import os
 import random
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -91,7 +92,7 @@ def is_internet_connected(timeout: float = 2.5) -> bool:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return 200 <= getattr(resp, "status", 200) < 500
-    except Exception:
+    except (OSError, urllib.error.URLError, ValueError, TimeoutError):
         # Some proxies reject HEAD; try a tiny ranged GET
         try:
             get_req = urllib.request.Request(
@@ -101,7 +102,7 @@ def is_internet_connected(timeout: float = 2.5) -> bool:
             )
             with urllib.request.urlopen(get_req, timeout=timeout) as resp:
                 return 200 <= getattr(resp, "status", 200) < 500
-        except Exception:
+        except (OSError, urllib.error.URLError, ValueError, TimeoutError):
             return False
 
 
@@ -167,7 +168,7 @@ def _left_to_right_eval(tokens: list[Any]) -> int | None:
                     return None
                 acc = int(acc / val)
         return acc
-    except Exception:
+    except (ValueError, TypeError, OverflowError, ZeroDivisionError):
         return None
 
 
@@ -406,7 +407,7 @@ def fetch_rss_items(query: str, timeout: float = 4.0, max_items: int = 30) -> li
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = resp.read(MAX_RSS_BYTES)
         return parse_rss_items(data, max_items=max_items)
-    except Exception as exc:
+    except (OSError, urllib.error.URLError, ValueError, ET.ParseError) as exc:
         log.debug("RSS fetch failed for query='%s': %s", query, exc)
         return []
 
@@ -491,7 +492,7 @@ def _optional_llm_questions(
                     }
                 )
         return clean if len(clean) == count else None
-    except Exception as exc:
+    except (OSError, urllib.error.URLError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         log.debug("Optional LLM MCQ upgrade failed (falling back to RSS): %s", exc)
         return None
 

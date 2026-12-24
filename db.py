@@ -593,7 +593,7 @@ def _get_aliases_map() -> dict[str, str]:
     try:
         cfg = load_config()
         aliases = dict(cfg.tracking.aliases)
-    except Exception:
+    except (OSError, TypeError, ValueError):
         aliases = dict(DEFAULT_ALIASES)
     custom = get_user_setting("aliases", {})
     if isinstance(custom, dict):
@@ -1257,7 +1257,16 @@ def delete_usage_range(start_date: str, end_date: str) -> dict[str, int]:
                         (start_date, end_date)).rowcount
         f = con.execute("DELETE FROM focus_sessions WHERE date(started_at, 'localtime') BETWEEN ? AND ?",
                         (start_date, end_date)).rowcount
-    return {"usage_deleted": u, "hourly_deleted": h, "alerts_deleted": a, "events_deleted": e, "focus_deleted": f}
+        q = con.execute("DELETE FROM quiz_attempts WHERE date(created_at, 'localtime') BETWEEN ? AND ?",
+                        (start_date, end_date)).rowcount
+    return {
+        "usage_deleted": u,
+        "hourly_deleted": h,
+        "alerts_deleted": a,
+        "events_deleted": e,
+        "focus_deleted": f,
+        "quiz_deleted": q,
+    }
 
 
 def delete_all_history() -> dict[str, int]:
@@ -1268,18 +1277,33 @@ def delete_all_history() -> dict[str, int]:
         a = con.execute("DELETE FROM alerts").rowcount
         e = con.execute("DELETE FROM events").rowcount
         f = con.execute("DELETE FROM focus_sessions").rowcount
+        q = con.execute("DELETE FROM quiz_attempts").rowcount
+    # Reclaim freed SQLite pages so erased records do not linger in free lists on disk.
+    vac_con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
+    try:
+        vac_con.execute("VACUUM")
+    finally:
+        vac_con.close()
     return {
         "usage_deleted": u,
         "hourly_deleted": h,
         "alerts_deleted": a,
         "events_deleted": e,
         "focus_deleted": f,
+        "quiz_deleted": q,
     }
 
 
 def prune_old_data(retention_days: int) -> dict[str, int]:
     if retention_days <= 0:
-        return {"usage_deleted": 0, "hourly_deleted": 0, "alerts_deleted": 0, "events_deleted": 0, "focus_deleted": 0}
+        return {
+            "usage_deleted": 0,
+            "hourly_deleted": 0,
+            "alerts_deleted": 0,
+            "events_deleted": 0,
+            "focus_deleted": 0,
+            "quiz_deleted": 0,
+        }
     cutoff = (date.today() - timedelta(days=retention_days - 1)).isoformat()
     with get_connection() as con:
         u = con.execute("DELETE FROM usage WHERE date < ?", (cutoff,)).rowcount
@@ -1287,7 +1311,51 @@ def prune_old_data(retention_days: int) -> dict[str, int]:
         a = con.execute("DELETE FROM alerts WHERE date < ?", (cutoff,)).rowcount
         e = con.execute("DELETE FROM events WHERE date(created_at, 'localtime') < ?", (cutoff,)).rowcount
         f = con.execute("DELETE FROM focus_sessions WHERE date(started_at, 'localtime') < ?", (cutoff,)).rowcount
-    return {"usage_deleted": u, "hourly_deleted": h, "alerts_deleted": a, "events_deleted": e, "focus_deleted": f}
+        q = con.execute("DELETE FROM quiz_attempts WHERE date(created_at, 'localtime') < ?", (cutoff,)).rowcount
+    return {
+        "usage_deleted": u,
+        "hourly_deleted": h,
+        "alerts_deleted": a,
+        "events_deleted": e,
+        "focus_deleted": f,
+        "quiz_deleted": q,
+    }
+
+
+def export_all_user_data() -> dict[str, Any]:
+    """Return a full structured portability export of user-owned records (GDPR Art. 15 & 20)."""
+    with get_connection() as con:
+        tables = (
+            "usage",
+            "usage_hourly",
+            "limits",
+            "alerts",
+            "focus_sessions",
+            "goals",
+            "settings",
+            "app_settings",
+            "schedules",
+            "category_limits",
+            "category_rules",
+        )
+        data: dict[str, Any] = {}
+        for table in tables:
+            rows = con.execute(f"SELECT * FROM {table}").fetchall()
+            data[table] = [dict(r) for r in rows]
+
+        quiz_rows = con.execute(
+            """SELECT id, app_id, app_name, mode, topic, difficulty, requested_extra_mins,
+                      questions_json, answers_json, score, total_questions, pass_threshold,
+                      passed, grant_used, grant_expires_at, created_at, submitted_at
+               FROM quiz_attempts ORDER BY id ASC"""
+        ).fetchall()
+        data["quiz_attempts"] = [dict(r) for r in quiz_rows]
+    return {
+        "export_version": 1,
+        "schema_version": LATEST_SCHEMA_VERSION,
+        "exported_at": _utc_now_iso(),
+        "data": data,
+    }
 
 
 def backup_database(dest_path: Path) -> Path:

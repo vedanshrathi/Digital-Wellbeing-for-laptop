@@ -23,7 +23,16 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, Response, g, jsonify, request, send_file, send_from_directory, stream_with_context
+from flask import (
+    Flask,
+    Response,
+    g,
+    jsonify,
+    request,
+    send_file,
+    send_from_directory,
+    stream_with_context,
+)
 
 import db
 import quiz
@@ -327,7 +336,7 @@ def create_app(
 
         try:
             release = updates.latest_release(force=request.args.get("refresh") == "1")
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
             return _error(f"Update check failed: {str(exc)[:180]}", 503)
         return jsonify({key: value for key, value in release.items() if not key.startswith("_")})
 
@@ -337,7 +346,7 @@ def create_app(
 
         try:
             return jsonify(updates.download_and_launch_install())
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
             return _error(f"Update could not start: {str(exc)[:180]}", 400)
 
     # ── Tracking status / pause / resume ──────────────────────────────────────
@@ -831,7 +840,7 @@ def create_app(
                         last_heartbeat = time.monotonic()
                 except GeneratorExit:
                     return
-                except Exception as exc:
+                except (sqlite3.Error, OSError, TypeError, ValueError) as exc:
                     log.debug("SSE loop error: %s", exc)
                     return
                 time.sleep(1.5)
@@ -1144,18 +1153,35 @@ def create_app(
                 "collected_data": [
                     "Active application process name",
                     "Usage duration aggregated per day and clock hour",
-                    "User-configured app limits, alerts, goals, and focus sessions",
+                    "User-configured app limits, alerts, goals, focus sessions, and schedules",
+                    "Quiz Gate attempts (app name, mode, topic, answers, score, timestamps)",
                 ],
                 "not_collected": [
                     "Keystrokes or clipboard content",
                     "Screenshots or screen recordings",
                     "Full URLs, page titles, or incognito browsing history",
+                    "User accounts, emails, or telemetry analytics",
+                ],
+                "outbound_network": [
+                    "Google News RSS (generic topic/country query only, when starting an online Quiz Gate)",
+                    "Gemini API (only if WELLBEING_LLM_API_KEY or GEMINI_API_KEY is explicitly configured)",
+                    "GitHub Releases API (only when manually checking for updates)",
                 ],
                 "retention_days": cfg.privacy.retention_days,
                 "excluded_apps": db.get_user_setting("excluded_apps", []),
                 "database_size_bytes": db.get_database_size(),
-                "storage_scope": "Local device only",
+                "storage_scope": "Local device only (optional outbound calls listed below)",
             }
+        )
+
+    @flask_app.get("/api/privacy/export")
+    def privacy_full_export():
+        today_str = date.today().isoformat()
+        bundle = db.export_all_user_data()
+        return Response(
+            json.dumps(bundle, indent=2),
+            mimetype="application/json; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="wellbeing-full-export-{today_str}.json"'},
         )
 
     @flask_app.post("/api/privacy/delete-range")

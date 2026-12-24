@@ -54,7 +54,7 @@ class TestSupervisorProcesses(unittest.TestCase):
                         time.sleep(.2)
                     else:
                         self.fail("Service did not recover")
-                    second = subprocess.run([sys.executable, "-c", harness], cwd=root, env=env, capture_output=True, timeout=5)
+                    second = subprocess.run([sys.executable, "-c", harness], check=False, cwd=root, env=env, capture_output=True, timeout=5)
                     self.assertEqual(second.returncode, 0)
                     (runtime / "stop").touch()
                     proc.wait(timeout=20)

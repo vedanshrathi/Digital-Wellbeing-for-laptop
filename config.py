@@ -7,15 +7,17 @@ and consistent application identity normalization across all modules.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import platform
 import sys
-import tomllib
 from dataclasses import dataclass, field
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
+
+import tomllib
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG_PATH = BASE_DIR / "config.toml"
@@ -186,7 +188,7 @@ class Config:
 
 def _as_int(value: Any, name: str, minimum: int, maximum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"Config '{name}' must be an integer, got {type(value).__name__}")
+        raise TypeError(f"Config '{name}' must be an integer, got {type(value).__name__}")
     if value < minimum or value > maximum:
         raise ValueError(f"Config '{name}' must be between {minimum} and {maximum}, got {value}")
     return value
@@ -194,13 +196,13 @@ def _as_int(value: Any, name: str, minimum: int, maximum: int) -> int:
 
 def _as_bool(value: Any, name: str) -> bool:
     if not isinstance(value, bool):
-        raise ValueError(f"Config '{name}' must be a boolean, got {type(value).__name__}")
+        raise TypeError(f"Config '{name}' must be a boolean, got {type(value).__name__}")
     return value
 
 
 def _as_str(value: Any, name: str, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
-        raise ValueError(f"Config '{name}' must be a string, got {type(value).__name__}")
+        raise TypeError(f"Config '{name}' must be a string, got {type(value).__name__}")
     stripped = value.strip()
     if not allow_empty and not stripped:
         raise ValueError(f"Config '{name}' must not be empty")
@@ -338,7 +340,7 @@ def parse_config(raw: dict[str, Any]) -> Config:
 
     aliases_raw = trk_raw.get("aliases", DEFAULT_ALIASES)
     if not isinstance(aliases_raw, dict):
-        raise ValueError("Config 'tracking.aliases' must be a table")
+        raise TypeError("Config 'tracking.aliases' must be a table")
     aliases = {
         normalize_app_id(str(k)): _as_str(str(v), f"tracking.aliases.{k}")
         for k, v in aliases_raw.items()
@@ -459,10 +461,8 @@ def configure_utf8_stdio() -> None:
     for stream_name in ("stdout", "stderr"):
         stream = getattr(sys, stream_name, None)
         if stream is not None and hasattr(stream, "reconfigure"):
-            try:
+            with contextlib.suppress(OSError, ValueError, AttributeError):
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
 
 
 def setup_logging(name: str, cfg: Config | None = None, log_file: Path | None = None) -> logging.Logger:
@@ -472,10 +472,8 @@ def setup_logging(name: str, cfg: Config | None = None, log_file: Path | None = 
     logger = logging.getLogger(name)
     logger.setLevel(getattr(logging, active.logging.level, logging.INFO))
     for old_handler in list(logger.handlers):
-        try:
+        with contextlib.suppress(OSError):
             old_handler.close()
-        except Exception:
-            pass
     logger.handlers.clear()
     logger.propagate = False
 
