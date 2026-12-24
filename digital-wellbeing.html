@@ -204,6 +204,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
 </style>
 </head>
 <body>
+<div id="limit-policy-notice" role="status" hidden style="padding:10px;background:var(--bg3);color:var(--text)"></div>
 <div class="app-shell">
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <aside class="sidebar" aria-label="Primary navigation">
@@ -362,6 +363,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
           <p class="alert-time">Category budgets show today's usage. App categories set individually take priority over matching rules. Longer matching rules take priority.</p>
           <form class="controls-bar" onsubmit="event.preventDefault(); saveCategoryLimit()">
             <input class="input" id="category-limit-name" placeholder="Category name" aria-label="Category budget name" maxlength="40" required>
+            <select class="select" id="category-limit-level" aria-label="Category limit action"><option value="notify">Remind me</option><option value="wait">Make me wait</option><option value="block">Block until midnight</option></select>
             <input class="input input-mono" id="category-limit-mins" type="number" min="1" max="1440" value="60" aria-label="Daily category budget in minutes" required>
             <button class="btn btn-accent btn-sm" type="submit">Save budget</button>
           </form>
@@ -471,6 +473,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
             <div class="controls-bar" id="sched-limit-fields" hidden>
               <input class="input" id="sched-app" placeholder="App process name" aria-label="Scheduled app name">
               <input class="input input-mono" id="sched-limit" type="number" min="0" max="1440" value="60" aria-label="Scheduled daily limit in minutes">
+              <select class="select" id="sched-level" aria-label="Scheduled limit action"><option value="notify">Remind me</option><option value="wait">Make me wait</option><option value="block">Block until midnight</option></select>
             </div>
             <p class="alert-time">Focus and break schedules send reminders. Limit schedules override the app's daily limit during the selected window. Overnight windows use the start day.</p>
             <div id="schedules-list"><div class="empty-state">Loading…</div></div>
@@ -486,6 +489,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
             <span class="card-badge">Default: Notify only</span>
           </div>
 
+          <p class="alert-time">Reached limits stay in effect until midnight. Weaker changes apply tomorrow. Window close is optional and only used with Block.</p>
           <div class="unsaved-bar" id="unsaved-bar">
             <span>You have unsaved limit changes.</span>
             <button class="btn btn-accent btn-sm" onclick="saveLimits()">Save Now</button>
@@ -506,11 +510,9 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
             <input class="input" id="new-app-name" placeholder="Add app before tracked (e.g. discord)" maxlength="120">
             <input class="input input-mono" id="new-app-mins" type="number" min="0" max="1440" value="60" style="width:82px" aria-label="Limit minutes">
             <select class="select" id="new-app-mode" aria-label="Enforcement mode">
-              <option value="notify">Notify only</option>
-              <option value="gentle_reminder">Gentle reminder</option>
-              <option value="snooze">Snooze prompt</option>
-              <option value="focus_restriction">Focus restriction</option>
-              <option value="graceful_close">Graceful close (opt-in)</option>
+              <option value="notify">Remind me</option>
+              <option value="wait">Make me wait</option>
+              <option value="block">Block until midnight</option>
             </select>
             <button class="btn btn-accent btn-sm" onclick="addNewLimit()">Add Limit</button>
           </div>
@@ -553,6 +555,9 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
             </div>
             <div id="startup-unavailable" class="alert-time">Login startup controls are available in the Windows desktop app.</div>
 
+            <div class="card-header" style="margin-top:20px"><span class="card-title">Limit window</span></div>
+            <label class="kv-row" for="limit-quiz-enabled"><span>Offer a three-question offline quiz in limit windows</span>
+              <input type="checkbox" id="limit-quiz-enabled" onchange="saveLimitQuizPreference()"></label>
             <div class="card-header" style="margin-top:20px"><span class="card-title">Quiz privacy</span></div>
             <label class="kv-row" for="online-quizzes-enabled">
               <span><span class="kv-key">Use online quiz questions</span><br><span class="alert-time">Off by default. When on, checks Google News and downloads headlines only after you start a quiz.</span></span>
@@ -567,6 +572,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
             <div id="quiz-preference-status" class="alert-time" aria-live="polite"></div>
 
             <div class="card-header" style="margin-top:20px"><span class="card-title">Pause Tracking</span></div>
+            <p class="alert-time">Pausing history keeps active limit counters running. Excluding a limited app takes effect tomorrow.</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn btn-sm" onclick="pauseTracking(15)">Pause 15m</button>
               <button class="btn btn-sm" onclick="pauseTracking(60)">Pause 1h</button>
@@ -606,7 +612,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
               <input class="input input-mono" type="date" id="del-end" aria-label="Delete end date">
               <button class="btn btn-warn btn-sm" onclick="deleteRange()">Delete Range</button>
             </div>
-            <p class="alert-time">Date deletion removes usage, alerts, events, and focus sessions started on those local dates. Settings are retained.</p>
+            <p class="alert-time">History deletion keeps today's app and time counters needed for active limits until midnight. Settings and local emergency-exit records are retained. Existing backups stay unchanged.</p>
             <button class="btn btn-danger btn-sm" onclick="deleteAllHistory()">Delete All History…</button>
           </div>
         </div>
@@ -848,6 +854,10 @@ async function apiFetch(path, options = {}) {
     err.data = data;
     throw err;
   }
+  if (data && data.policy_notice) {
+    const notice = document.getElementById('limit-policy-notice');
+    if (notice) { notice.textContent = data.policy_notice; notice.hidden = false; }
+  }
   return data;
 }
 
@@ -1076,7 +1086,6 @@ function renderTodayApps(apps) {
       <div class="app-right">
         <div class="app-time">${esc(a.formatted)}</div>
         <div class="app-limit">${esc(limText)}</div>
-        ${a.over_limit ? `<button class="preset-btn selected" style="margin-top:4px" data-app="${esc(a.raw_name || a.app_name)}" onclick="event.stopPropagation();openQuizModal(this.dataset.app)">Extend</button>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -1282,13 +1291,13 @@ async function loadCategorySettings() {
     const [limits, rules] = await Promise.all([apiFetch('/category-limits'), apiFetch('/category-rules')]);
     const limitsEl = document.getElementById('category-limits-list');
     limitsEl.innerHTML = limits.length ? limits.map(l => `<div class="kv-row">
-      <span>${esc(l.category)} · ${l.used_minutes} / ${l.limit_mins} min today ${l.over_limit ? '· over budget' : ''}</span>
+      <span>${esc(l.category)} · ${esc(l.level || 'notify')} · ${l.used_minutes} / ${l.limit_mins} min today ${l.over_limit ? '· over budget' : ''}</span>
       <span><button class="btn btn-sm" data-toggle="${esc(l.category)}">${l.enabled ? 'On' : 'Off'}</button>
       <button class="btn btn-danger btn-sm" data-remove="${esc(l.category)}">Remove</button></span></div>`).join('')
       : '<div class="empty-state">No category budgets</div>';
     limitsEl.querySelectorAll('[data-toggle]').forEach(b => b.onclick = () => {
       const l = limits.find(x => x.category === b.dataset.toggle);
-      changeCategoryLimit(l.category, l.limit_mins, !l.enabled);
+      changeCategoryLimit(l.category, l.limit_mins, !l.enabled, l.level);
     });
     limitsEl.querySelectorAll('[data-remove]').forEach(b => b.onclick = () =>
       removeCategoryItem(`/category-limits/${encodeURIComponent(b.dataset.remove)}`));
@@ -1299,9 +1308,9 @@ async function loadCategorySettings() {
     rulesEl.querySelectorAll('[data-rule]').forEach(b => b.onclick = () => removeCategoryItem(`/category-rules/${b.dataset.rule}`));
   } catch (e) { toast('Could not load category settings: ' + e.message, true); }
 }
-async function changeCategoryLimit(category, limit_mins, enabled) {
+async function changeCategoryLimit(category, limit_mins, enabled, level) {
   try {
-    await apiFetch('/category-limits', { method: 'POST', body: JSON.stringify({ category, limit_mins, enabled }) });
+    await apiFetch('/category-limits', { method: 'POST', body: JSON.stringify({ category, limit_mins, enabled, level }) });
     toast('Category budget saved'); loadCategorySettings();
   } catch (e) { toast(e.message, true); }
 }
@@ -1309,7 +1318,7 @@ function saveCategoryLimit() {
   const category = document.getElementById('category-limit-name').value.trim();
   const mins = document.getElementById('category-limit-mins');
   if (!category || !mins.reportValidity()) return;
-  changeCategoryLimit(category, mins.valueAsNumber, true);
+  changeCategoryLimit(category, mins.valueAsNumber, true, document.getElementById('category-limit-level').value);
 }
 async function saveCategoryRule() {
   const pattern = document.getElementById('category-rule-pattern').value.trim();
@@ -1492,16 +1501,15 @@ function renderLimits() {
         ${[15, 30, 60, 120].map(p => `<button class="preset-btn ${lim === p && l.enabled ? 'selected' : ''}" onclick="applyPreset(${idx},${p})">${p}</button>`).join('')}
         <input class="limit-input" type="number" min="0" max="1440" value="${lim}" onchange="updateLimitField(${idx},'limit_mins',Number(this.value))" aria-label="Minutes limit for ${esc(l.app_name)}">
         <select class="select" onchange="updateLimitField(${idx},'enforcement_mode',this.value)" aria-label="Enforcement mode for ${esc(l.app_name)}">
-          ${[['notify','Notify'],['gentle_reminder','Remind'],['snooze','Snooze'],['focus_restriction','Focus reminder'],['graceful_close','Graceful close']].map(([v, lbl]) =>
+          ${[['notify','Remind me'],['wait','Make me wait'],['block','Block until midnight']].map(([v, lbl]) =>
             `<option value="${v}" ${l.enforcement_mode===v?'selected':''}>${lbl}</option>`).join('')}
         </select>
         <label class="toggle-switch" title="Enable limit">
           <input type="checkbox" ${l.enabled ? 'checked' : ''} onchange="updateLimitField(${idx},'enabled',this.checked)">
           <span class="toggle-track"></span><span class="toggle-thumb"></span>
         </label>
-        <button class="btn btn-sm" data-app="${esc(l.app_name)}" onclick="snoozeLimit(this.dataset.app)" title="Snooze 5 min">+5m</button>
-        ${(l.enabled && lim > 0 && used >= lim) ? `<button class="btn btn-accent btn-sm" data-app="${esc(l.app_name)}" onclick="openQuizModal(this.dataset.app)" title="Pass 10 MCQs to extend">Quiz +</button>` : ''}
-        ${l.is_new ? '' : `<button class="btn btn-danger btn-sm" data-app="${esc(l.app_name)}" onclick="removeLimit(this.dataset.app)" title="Delete limit">Del</button>`}
+        <label><input type="checkbox" ${l.close_opt_in && l.enforcement_mode === 'block' ? 'checked' : ''} ${l.enforcement_mode !== 'block' ? 'disabled' : ''} onchange="updateLimitField(${idx},'close_opt_in',this.checked)"> Request window close</label>
+        ${l.is_new ? '' : `<button class="btn btn-danger btn-sm" data-app="${esc(l.app_id || l.app_name)}" onclick="removeLimit(this.dataset.app)" title="Delete limit">Del</button>`}
       </div>
     </div>`;
   }).join('');
@@ -1511,8 +1519,9 @@ function updateLimitField(idx, field, value) {
   if (!limitApps[idx]) return;
   if (field === 'limit_mins') value = Math.max(0, Math.min(1440, Math.round(value || 0)));
   limitApps[idx][field] = value;
+  if (field === 'enforcement_mode' && value !== 'block') limitApps[idx].close_opt_in = false;
   setUnsaved(true);
-  if (field === 'limit_mins' || field === 'enabled') renderLimits();
+  if (field === 'limit_mins' || field === 'enabled' || field === 'enforcement_mode') renderLimits();
 }
 
 function applyPreset(idx, mins) {
@@ -1543,10 +1552,11 @@ async function addNewLimit() {
 
 async function saveLimits() {
   const payload = limitApps.map(l => ({
-    app_name: l.app_name,
+    app_name: l.app_id || l.app_name,
     limit_mins: Math.max(0, Math.min(1440, Math.round(Number(l.limit_mins) || 0))),
     enabled: Boolean(l.enabled),
     enforcement_mode: l.enforcement_mode || 'notify',
+    close_opt_in: Boolean(l.close_opt_in),
   }));
   try {
     const res = await apiFetch('/limits', { method: 'POST', body: JSON.stringify(payload) });
@@ -1865,7 +1875,7 @@ function renderSchedules(schedules) {
   el.innerHTML = schedules.map(s => `<div class="kv-row">
     <div>
       <div style="font-size:13px;font-weight:500">${esc(s.name)} <span class="cat-tag">${esc(s.schedule_type)}</span></div>
-      <div class="alert-time">${esc(s.days_of_week)} · ${esc(s.start_time)}–${esc(s.end_time)}${s.app_id ? ` · ${esc(s.app_id)}: ${s.limit_mins ?? 0} min` : ''}</div>
+      <div class="alert-time">${esc(s.days_of_week)} · ${esc(s.start_time)}–${esc(s.end_time)}${s.app_id ? ` · ${esc(s.app_id)}: ${s.limit_mins ?? 0} min · ${esc(s.level || 'notify')}` : ''}</div>
     </div>
     <div style="display:flex;gap:6px;align-items:center">
       <button class="btn btn-sm" onclick="toggleSched(${s.id}, ${!s.enabled})">${s.enabled ? 'On' : 'Off'}</button>
@@ -1898,7 +1908,7 @@ async function addSchedule() {
       body: JSON.stringify({
         name,
         schedule_type: type,
-        ...(isLimit ? { app_name: app, limit_mins: limit.valueAsNumber } : {}),
+        ...(isLimit ? { app_name: app, limit_mins: limit.valueAsNumber, level: document.getElementById('sched-level').value } : {}),
         start_time: document.getElementById('sched-start').value,
         end_time: document.getElementById('sched-end').value,
         days_of_week: document.getElementById('sched-days').value,
@@ -1938,6 +1948,7 @@ async function loadSettings() {
     document.getElementById('startup-setting').hidden = !startup.supported;
     document.getElementById('startup-unavailable').hidden = startup.supported;
     document.getElementById('startup-enabled').checked = startup.enabled;
+    document.getElementById('limit-quiz-enabled').checked = Boolean(settings.limit_quiz_enabled);
     document.getElementById('online-quizzes-enabled').checked = Boolean(settings.online_quizzes_enabled);
     document.getElementById('gemini-quiz-row').hidden = !settings.gemini_api_key_configured;
     document.getElementById('gemini-quiz-enabled').checked = Boolean(settings.gemini_quiz_enabled);
@@ -1970,6 +1981,14 @@ async function saveStartupPreference() {
     input.checked = !input.checked;
     status.textContent = 'Could not save startup preference. ' + e.message;
   } finally { input.disabled = false; }
+}
+
+async function saveLimitQuizPreference() {
+  const input = document.getElementById('limit-quiz-enabled');
+  try {
+    await apiFetch('/settings', { method: 'POST', body: JSON.stringify({ limit_quiz_enabled: input.checked }) });
+    toast('Limit quiz preference saved');
+  } catch (e) { input.checked = !input.checked; toast(e.message, true); }
 }
 
 async function saveQuizPreference(key) {
@@ -2206,7 +2225,7 @@ async function openAppDetail(appName) {
       </div>
       <div class="kv-row"><span class="kv-key">Enforcement</span>
         <select class="select" id="meta-mode">
-          ${[['notify','Notify only'],['gentle_reminder','Gentle reminder'],['snooze','Snooze prompt'],['focus_restriction','Focus restriction'],['graceful_close','Graceful close']].map(([v, lbl]) =>
+          ${[['notify','Remind me'],['wait','Make me wait'],['block','Block until midnight']].map(([v, lbl]) =>
             `<option value="${v}" ${d.enforcement_mode===v?'selected':''}>${lbl}</option>`).join('')}
         </select>
       </div>

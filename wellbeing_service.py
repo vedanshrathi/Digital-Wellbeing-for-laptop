@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import signal
 import sqlite3
 import subprocess
 import sys
@@ -137,48 +136,6 @@ def _pid_running(pid: int | None, expected_marker: str | None = None) -> bool:
         return True
     except OSError:
         return False
-
-
-def _terminate_pid(pid: int | None, expected_marker: str | None = None) -> None:
-    if not pid or not _pid_running(pid, expected_marker=expected_marker):
-        return
-    psutil = None
-    try:
-        import psutil as _psutil  # type: ignore
-
-        psutil = _psutil
-    except ImportError:
-        psutil = None
-
-    if psutil is not None:
-        try:
-            proc = psutil.Process(pid)
-            children = proc.children(recursive=True)
-            for child in children:
-                try:
-                    child.terminate()
-                except psutil.NoSuchProcess:
-                    pass
-            proc.terminate()
-            _gone, alive = psutil.wait_procs([proc, *children], timeout=8)
-            for rem in alive:
-                try:
-                    rem.kill()
-                except psutil.NoSuchProcess:
-                    pass
-            return
-        except (psutil.Error, OSError) as exc:
-            print(f"[supervisor] psutil termination fallback for pid={pid}: {exc}", file=sys.stderr)
-
-    if os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-    else:
-        os.kill(pid, signal.SIGTERM)
 
 
 def _creation_flags(detached: bool = False) -> int:
@@ -347,10 +304,16 @@ def supervise() -> None:
                 tracker.wait(timeout=12)
             except subprocess.TimeoutExpired:
                 pass
+        remaining = []
         for name, proc in children.items():
-            if proc.poll() is None:
-                _terminate_pid(proc.pid, expected_marker=_service_marker(name))
-        STOP_FILE.unlink(missing_ok=True)
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                remaining.append(name)
+        if remaining:
+            print(f"[{_now()}] Still shutting down cooperatively: {', '.join(remaining)}")
+        else:
+            STOP_FILE.unlink(missing_ok=True)
         STATE_FILE.unlink(missing_ok=True)
         _release_lock()
 
@@ -405,7 +368,11 @@ def stop() -> None:
         time.sleep(0.5)
 
     if _pid_running(supervisor_pid, expected_marker=_supervisor_marker()):
-        _terminate_pid(supervisor_pid, expected_marker=_supervisor_marker())
+        print("Shutdown is still in progress. No process was force-closed.")
+        return
+    if STOP_FILE.exists():
+        print("Shutdown was requested. Check service logs if a service remains open.")
+        return
     STATE_FILE.unlink(missing_ok=True)
     STOP_FILE.unlink(missing_ok=True)
     _release_lock()
@@ -450,7 +417,7 @@ def restore(backup: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Manage Digital Wellbeing background service.")
-    parser.add_argument("command", nargs="?", default="start", choices=["start", "stop", "status", "restart", "supervise", "run-api", "run-tracker", "restore"])
+    parser.add_argument("command", nargs="?", default="start", choices=["start", "stop", "status", "restart", "supervise", "run-api", "run-tracker", "run-overlay", "restore"])
     parser.add_argument("--backup", type=Path, help="Path to a verified SQLite backup for offline restore")
     parser.add_argument("--confirm", help="Pass RESTORE to confirm replacing the current database")
     args = parser.parse_args()
@@ -476,6 +443,11 @@ def main() -> None:
         import api
 
         api.main()
+        return
+    if args.command == "run-overlay":
+        import limit_overlay
+
+        limit_overlay.main()
         return
     if args.command == "run-tracker":
         import tracker

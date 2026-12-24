@@ -240,6 +240,7 @@ def evaluate_category_limits(
                 "category": cat,
                 "limit_mins": limit_mins,
                 "enabled": enabled,
+                "level": cl.get("level", "notify"),
                 "used_seconds": used_secs,
                 "used_minutes": round(used_secs / 60.0, 1),
                 "pct": pct,

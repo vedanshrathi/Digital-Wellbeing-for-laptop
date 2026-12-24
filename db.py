@@ -21,6 +21,7 @@ import sqlite3
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -38,7 +39,8 @@ from config import (
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH: Path = resolve_db_path()
-LATEST_SCHEMA_VERSION = 5
+LATEST_SCHEMA_VERSION = 6
+_shared_connection: ContextVar[sqlite3.Connection | None] = ContextVar("shared_connection", default=None)
 
 
 def set_db_path(path: Path | str) -> None:
@@ -65,6 +67,10 @@ def get_connection() -> Iterator[sqlite3.Connection]:
     Yield a SQLite connection with row access, busy timeout, and foreign keys.
     Commits on clean exit, rolls back on exception, and always closes handle.
     """
+    shared = _shared_connection.get()
+    if shared is not None:
+        yield shared
+        return
     con = sqlite3.connect(DB_PATH, timeout=10)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA busy_timeout=5000")
@@ -77,6 +83,21 @@ def get_connection() -> Iterator[sqlite3.Connection]:
         raise
     finally:
         con.close()
+
+
+@contextmanager
+def policy_transaction() -> Iterator[sqlite3.Connection]:
+    """Serialize policy checks and changes with tracker counter writes."""
+    with get_connection() as con:
+        if _shared_connection.get() is not None:
+            yield con
+            return
+        con.execute("BEGIN IMMEDIATE")
+        token = _shared_connection.set(con)
+        try:
+            yield con
+        finally:
+            _shared_connection.reset(token)
 
 
 # ── Schema Migrations ─────────────────────────────────────────────────────────
@@ -363,9 +384,69 @@ def _migrate_v5(con: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_v6(con: sqlite3.Connection) -> None:
+    """Store only daily totals and decisions needed to enforce limits."""
+    for statement in (
+        ("CREATE TABLE IF NOT EXISTS limit_daily (day TEXT NOT NULL, app_id TEXT NOT NULL, "
+        "category TEXT NOT NULL, seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, app_id))"),
+        ("CREATE TABLE IF NOT EXISTS limit_locks (day TEXT NOT NULL, scope TEXT NOT NULL, "
+        "target TEXT NOT NULL, minutes INTEGER NOT NULL, level TEXT NOT NULL, "
+        "close_opt_in INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, scope, target))"),
+        ("CREATE TABLE IF NOT EXISTS limit_waits (day TEXT NOT NULL, scope TEXT NOT NULL, "
+        "target TEXT NOT NULL, started_at REAL NOT NULL, last_tick REAL NOT NULL, "
+        "progress REAL NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, "
+        "PRIMARY KEY(day, scope, target))"),
+        ("CREATE TABLE IF NOT EXISTS limit_emergencies (token TEXT PRIMARY KEY, day TEXT NOT NULL, "
+        "scope TEXT NOT NULL, target TEXT NOT NULL, started_at REAL NOT NULL, last_tick REAL NOT NULL, "
+        "progress REAL NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0)"),
+        ("CREATE TABLE IF NOT EXISTS limit_grants (day TEXT NOT NULL, scope TEXT NOT NULL, "
+        "target TEXT NOT NULL, expires_at REAL NOT NULL, PRIMARY KEY(day, scope, target))"),
+        ("CREATE TABLE IF NOT EXISTS limit_audit (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, "
+        "action TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL)"),
+    ):
+        con.execute(statement)
+    cols = _table_columns(con, "limits")
+    if "close_opt_in" not in cols:
+        con.execute("ALTER TABLE limits ADD COLUMN close_opt_in INTEGER NOT NULL DEFAULT 0")
+    if "level" not in _table_columns(con, "category_limits"):
+        con.execute("ALTER TABLE category_limits ADD COLUMN level TEXT NOT NULL DEFAULT 'notify'")
+    if "level" not in _table_columns(con, "schedules"):
+        con.execute("ALTER TABLE schedules ADD COLUMN level TEXT NOT NULL DEFAULT 'notify'")
+        con.execute("UPDATE schedules SET level=COALESCE("
+                    "(SELECT enforcement_mode FROM app_settings WHERE app_id=schedules.app_id),"
+                    "(SELECT enforcement_mode FROM limits WHERE app_id=schedules.app_id),'notify')")
+    con.execute("UPDATE limits SET close_opt_in=1 WHERE enforcement_mode='graceful_close'")
+    for old, new in (("gentle_reminder", "notify"), ("snooze", "wait"),
+                     ("focus_restriction", "block"), ("graceful_close", "block")):
+        con.execute("UPDATE limits SET enforcement_mode=? WHERE enforcement_mode=?", (new, old))
+        con.execute("UPDATE app_settings SET enforcement_mode=? WHERE enforcement_mode=?", (new, old))
+        con.execute("UPDATE schedules SET level=? WHERE level=?", (new, old))
+    day = date.today().isoformat()
+    rows = con.execute("SELECT app_name, SUM(seconds) AS seconds FROM usage WHERE date=? GROUP BY app_name", (day,))
+    for row in rows.fetchall():
+        app_id = normalize_app_id(row["app_name"])
+        category = _limit_category(con, app_id)
+        con.execute("INSERT INTO limit_daily(day,app_id,category,seconds) VALUES(?,?,?,?) "
+                    "ON CONFLICT(day,app_id) DO UPDATE SET seconds=seconds+excluded.seconds",
+                    (day, app_id, category, int(row["seconds"] or 0)))
+
+
+def _limit_category(con: sqlite3.Connection, app_id: str) -> str:
+    setting = con.execute("SELECT category FROM app_settings WHERE app_id=?", (app_id,)).fetchone()
+    limit = con.execute("SELECT category FROM limits WHERE app_id=?", (app_id,)).fetchone()
+    rules = [dict(r) for r in con.execute("SELECT pattern,category FROM category_rules ORDER BY LENGTH(pattern) DESC,id")]
+    return _category_from_sources(app_id, dict(setting) if setting else {}, dict(limit) if limit else {}, rules)
+
+
 def init_db() -> None:
     """Create/upgrade tables safely and configure WAL mode once."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    existed = DB_PATH.exists() and DB_PATH.stat().st_size > 0
+    if existed:
+        with get_connection() as check:
+            old_version = int(check.execute("PRAGMA user_version").fetchone()[0])
+        if old_version < 6:
+            _backup_before_migration()
     with get_connection() as con:
         con.execute("PRAGMA journal_mode=WAL")
         version = int(con.execute("PRAGMA user_version").fetchone()[0])
@@ -393,7 +474,38 @@ def init_db() -> None:
             _migrate_v5(con)
             con.execute("PRAGMA user_version = 5")
             version = 5
+        if version < 6:
+            if not con.in_transaction:
+                con.execute("BEGIN IMMEDIATE")
+            version = int(con.execute("PRAGMA user_version").fetchone()[0])
+            if version < 6:
+                _migrate_v6(con)
+                con.execute("PRAGMA user_version = 6")
+                version = 6
     print(f"[db] Initialised (schema v{version}) -> {DB_PATH}")
+
+
+def _backup_before_migration() -> Path:
+    """Verify a consistent copy before changing an existing database."""
+    from uuid import uuid4
+
+    folder = DB_PATH.parent / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / f"wellbeing-backup-{datetime.now():%Y%m%d-%H%M%S}-{uuid4().hex}.db"
+    temporary = dest.with_suffix(".tmp")
+    try:
+        with get_connection() as source:
+            target = sqlite3.connect(temporary)
+            try:
+                source.backup(target)
+                if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("Migration backup failed integrity check")
+            finally:
+                target.close()
+        temporary.replace(dest)
+        return dest
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def get_schema_version() -> int:
@@ -855,7 +967,7 @@ def get_all_limits() -> list[dict[str, Any]]:
     with get_connection() as con:
         rows = con.execute(
             """
-            SELECT l.app_id, l.app_name, l.limit_mins, l.enabled, l.enforcement_mode,
+            SELECT l.app_id, l.app_name, l.limit_mins, l.enabled, l.enforcement_mode, l.close_opt_in,
                    l.category, l.updated_at,
                    s.display_name, s.category AS setting_category,
                    s.enforcement_mode AS setting_mode,
@@ -879,6 +991,7 @@ def get_all_limits() -> list[dict[str, Any]]:
                 "limit_mins": int(r["limit_mins"]),
                 "enabled": bool(r["enabled"]),
                 "enforcement_mode": r["setting_mode"] or r["enforcement_mode"] or "notify",
+                "close_opt_in": bool(r["close_opt_in"]),
                 "category": _category_from_sources(app_id, {"category": r["setting_category"]}, dict(r), rules),
                 "updated_at": r["updated_at"],
                 "snooze_count": int(r["snooze_count"] or 0),
@@ -943,6 +1056,7 @@ def upsert_limit(
     enabled: bool,
     enforcement_mode: str = "notify",
     category: str | None = None,
+    close_opt_in: bool | None = None,
 ) -> None:
     """Insert or update a normalized limit row and matching app_settings."""
     now = _local_now_iso()
@@ -975,6 +1089,8 @@ def upsert_limit(
             """,
             (app_id, app_name.strip(), cat, enforcement_mode, now),
         )
+        if close_opt_in is not None:
+            con.execute("UPDATE limits SET close_opt_in=? WHERE app_id=?", (int(close_opt_in), app_id))
 
 
 def delete_limit(app_name: str) -> bool:
@@ -1279,11 +1395,12 @@ def delete_all_history() -> dict[str, int]:
         f = con.execute("DELETE FROM focus_sessions").rowcount
         q = con.execute("DELETE FROM quiz_attempts").rowcount
     # Reclaim freed SQLite pages so erased records do not linger in free lists on disk.
-    vac_con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
-    try:
-        vac_con.execute("VACUUM")
-    finally:
-        vac_con.close()
+    if _shared_connection.get() is None:
+        vac_con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
+        try:
+            vac_con.execute("VACUUM")
+        finally:
+            vac_con.close()
     return {
         "usage_deleted": u,
         "hourly_deleted": h,
@@ -1391,7 +1508,7 @@ def validate_backup(path: Path) -> dict[str, int]:
         version = int(con.execute("PRAGMA user_version").fetchone()[0])
         required = {"usage", "usage_hourly", "alerts", "events", "focus_sessions", "app_settings", "runtime_state"}
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if version != LATEST_SCHEMA_VERSION or not required.issubset(tables):
+        if version not in (5, LATEST_SCHEMA_VERSION) or not required.issubset(tables):
             raise ValueError("Backup has an unsupported or incomplete schema")
         return {"schema_version": version}
     finally:
@@ -1460,7 +1577,7 @@ def get_schedules() -> list[dict[str, Any]]:
         rows = con.execute(
             """
             SELECT id, name, schedule_type, days_of_week, start_time, end_time,
-                   app_id, limit_mins, enabled, created_at
+                   app_id, limit_mins, enabled, created_at, level
             FROM schedules
             ORDER BY id ASC
             """
@@ -1480,6 +1597,7 @@ def create_schedule(
     app_name: str | None = None,
     limit_mins: int | None = None,
     enabled: bool = True,
+    level: str = "notify",
 ) -> dict[str, Any]:
     app_id = normalize_app_id(app_name) if app_name else None
     now = _utc_now_iso()
@@ -1487,10 +1605,10 @@ def create_schedule(
         cur = con.execute(
             """
             INSERT INTO schedules
-                (name, schedule_type, days_of_week, start_time, end_time, app_id, limit_mins, enabled, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (name, schedule_type, days_of_week, start_time, end_time, app_id, limit_mins, enabled, created_at, level)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (name.strip(), schedule_type, days_of_week, start_time, end_time, app_id, limit_mins, int(enabled), now),
+            (name.strip(), schedule_type, days_of_week, start_time, end_time, app_id, limit_mins, int(enabled), now, level),
         )
         sid = int(cur.lastrowid)
     return {
@@ -1503,6 +1621,7 @@ def create_schedule(
         "app_id": app_id,
         "limit_mins": limit_mins,
         "enabled": enabled,
+        "level": level,
         "created_at": now,
     }
 
@@ -1525,12 +1644,12 @@ def delete_schedule(schedule_id: int) -> bool:
 def get_category_limits() -> list[dict[str, Any]]:
     with get_connection() as con:
         rows = con.execute(
-            "SELECT category, limit_mins, enabled, updated_at FROM category_limits ORDER BY LOWER(category)"
+            "SELECT category, limit_mins, enabled, updated_at, level FROM category_limits ORDER BY LOWER(category)"
         ).fetchall()
     return [{**dict(r), "enabled": bool(r["enabled"])} for r in rows]
 
 
-def upsert_category_limit(category: str, limit_mins: int, enabled: bool = True) -> None:
+def upsert_category_limit(category: str, limit_mins: int, enabled: bool = True, level: str = "notify") -> None:
     now = _utc_now_iso()
     with get_connection() as con:
         existing = con.execute("SELECT category FROM category_limits WHERE LOWER(category) = LOWER(?)",
@@ -1539,14 +1658,15 @@ def upsert_category_limit(category: str, limit_mins: int, enabled: bool = True) 
             category = existing["category"]
         con.execute(
             """
-            INSERT INTO category_limits (category, limit_mins, enabled, updated_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO category_limits (category, limit_mins, enabled, updated_at, level)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(category) DO UPDATE SET
                 limit_mins = excluded.limit_mins,
                 enabled    = excluded.enabled,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                level = excluded.level
             """,
-            (category.strip(), int(limit_mins), int(enabled), now),
+            (category.strip(), int(limit_mins), int(enabled), now, level),
         )
 
 

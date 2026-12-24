@@ -7,12 +7,42 @@ A local-first desktop app for tracking screen time, setting app and category lim
 - Track foreground app usage, idle time, pauses, and daily totals.
 - View trends, hourly activity, categories, goals, and focus sessions.
 - Set per-app and category budgets, schedules, and custom app category rules.
-- Choose how limits behave, from a reminder to an optional graceful close of the foreground window.
-- Use quizzes to request extra time after a limit.
+- Choose Remind me, Make me wait, or Block for each limit.
+- Optionally request a graceful window close with Block. The app never terminates a process.
+- Optionally show a three-question offline quiz in the limit window.
 - Pause tracking, exclude apps, export data, and create or restore database backups.
 - Start automatically at Windows sign-in and check for signed Windows updates from Settings.
 
 Tracking and dashboard data stay on the device. The tracker records foreground app names and time; it does not record keystrokes, screenshots, or browsing history. Online quiz questions are off by default; with the option off, quizzes use offline arithmetic and make no connectivity check. If enabled in Settings, the app checks Google News and can fetch topic headlines when you start a quiz. Gemini question generation needs a `WELLBEING_LLM_API_KEY` or `GEMINI_API_KEY` environment variable and a separate Settings opt-in; selected headlines are sent to Google Gemini. The updater contacts GitHub only when you manually check for updates.
+
+## How limits work
+
+- **Remind me** sends a notification when the limit is reached.
+- **Make me wait** shows a ten-second breathing pause. Once completed, it allows continued use that day.
+- **Block** shows a limit window while the limited app is in the foreground, until local midnight.
+- **Request window close** is a separate opt-in for Block. On Windows it sends a normal close request to the foreground window after a short grace period. Save prompts remain available.
+- Every limit window offers an emergency exit after a 60-second wait. It lifts the selected limit for 15 minutes or until midnight, whichever comes first. Starts and grants are logged locally.
+- The optional limit quiz is off by default and uses three offline questions. It does not unlock limits.
+
+The limit window runs in a separate Tk process. On Windows it uses the monitor containing the target window and hides when another app becomes foreground. It installs no keyboard hooks and leaves Task Manager and app switching available. Exclusive full-screen applications may cover the window. If the window crashes, the tracker retries while the limit applies. Protected system apps remain available.
+
+Reached limits remain in effect for the rest of the local day. You can save weaker settings for tomorrow, and stricter limits take effect when reached. Snooze and override cannot lift a reached limit. Pausing history leaves active limit counters running. Excluding a limited app takes effect the next day. Deleting history remains available and keeps only today's app/time counters needed for active limits until midnight. Local emergency records and existing backups remain.
+
+Schema version 6 backs up an existing database before migration. Legacy reminders map to Remind me, snooze to Make me wait, and focus restrictions to Block. A legacy graceful-close mode maps to Block with its close preference enabled. Migration backups are stored in a `backups` folder beside the database.
+
+### Limit policy test coverage
+
+| Route or behavior | Test in `tests/test_limit_policy.py` |
+| --- | --- |
+| Edit, disable, zero, delete app limits | `test_all_mutation_routes_keep_reached_decisions_at_each_level` |
+| Category limits, rules and app metadata | `test_all_mutation_routes_keep_reached_decisions_at_each_level` |
+| Schedule create, toggle and delete | `test_all_mutation_routes_keep_reached_decisions_at_each_level` |
+| Snooze, override, pause, resume, exclusions and history deletion | `test_all_mutation_routes_keep_reached_decisions_at_each_level` |
+| Stricter and weaker changes | `test_stricter_changes_apply_immediately_weaker_changes_wait` |
+| Privacy counters and next-day exclusions | `test_privacy_pause_and_exclusion_keep_only_required_counters` |
+| Wait, sleep gaps, restart persistence and scoped emergency grants | `test_wait_sleep_restart_and_emergency_scope` |
+| Midnight and migration backup | `test_midnight_splits_counters_and_clears_old_locks`, `test_v5_migration_backs_up_and_maps_legacy_modes` |
+| Close opt-in and quiz preference | `test_close_opt_in_is_separate_and_revocable`, `test_quiz_is_off_by_default_and_cannot_unlock` |
 
 ## Run from source
 
@@ -119,7 +149,7 @@ The API is served locally under `/api`. Mutating requests require the `X-Wellbei
 | `/api/health`, `/api/diagnostics` | Service and database health |
 | `/api/today`, `/api/weekly`, `/api/analytics`, `/api/heatmap` | Usage and analytics |
 | `/api/limits`, `/api/category-limits`, `/api/schedules` | Limits, category budgets, and schedules |
-| `/api/focus`, `/api/goals`, `/api/quiz` | Focus sessions, goals, and extra-time quizzes |
+| `/api/focus`, `/api/goals`, `/api/quiz` | Focus sessions, goals, and legacy quiz endpoints |
 | `/api/tracking/pause`, `/api/tracking/resume` | Pause and resume tracking |
 | `/api/privacy/*`, `/api/export` | Backups, deletion, and data export |
 | `/api/startup`, `/api/updates/latest` | Windows login startup and update check |

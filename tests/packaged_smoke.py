@@ -6,12 +6,14 @@ import http.cookiejar
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 
 
@@ -82,7 +84,27 @@ def main() -> int:
             raw, _ = request("/api/privacy/backups/" + backup_name)
             if not raw.startswith(b"SQLite format 3\x00"):
                 raise RuntimeError("Downloaded backup is not a SQLite database")
-            print(f"Packaged version {expected_version}, startup, assets, API, focus sessions, backups, and download passed")
+            overlay_runtime = root / "overlay-runtime"
+            overlay_runtime.mkdir()
+            overlay_env = dict(env, WELLBEING_RUNTIME_DIR=str(overlay_runtime))
+            overlay = subprocess.Popen([str(exe), "run-overlay"], env=overlay_env, creationflags=flags)
+            try:
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    if overlay.poll() is not None:
+                        raise RuntimeError("Packaged limit window exited before initialization")
+                    with closing(sqlite3.connect(root / "test.db")) as con:
+                        row = con.execute("SELECT value FROM runtime_state WHERE key='limit_overlay_pid'").fetchone()
+                    if row and row[0]:
+                        break
+                    time.sleep(0.25)
+                else:
+                    raise RuntimeError("Packaged limit window did not initialize")
+            finally:
+                (overlay_runtime / "stop").touch()
+                if overlay.wait(timeout=30) != 0:
+                    raise RuntimeError("Packaged limit window did not stop cleanly")
+            print(f"Packaged version {expected_version}, startup, assets, API, focus sessions, backups, and limit window passed")
         finally:
             if started:
                 try:

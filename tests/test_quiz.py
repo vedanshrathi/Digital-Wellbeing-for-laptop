@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import api
 import db
-import enforcement
+import limit_policy
 import quiz
 import security
 from security import LocalTokenManager
@@ -136,30 +136,28 @@ class TestQuizIntegration(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_exhausted_limit_blocks_bypass_with_423(self):
-        self.assertEqual(db.get_schema_version(), db.LATEST_SCHEMA_VERSION)
+    def test_reached_limit_keeps_today_decision_after_edits(self):
+        import limit_policy
 
-        # Raise, disable, set 0, delete, snooze, override must all return 423
+        self.assertEqual(db.get_schema_version(), db.LATEST_SCHEMA_VERSION)
+        limit_policy.refresh()
         for payload in (
             [{"app_name": "chrome", "limit_mins": 90, "enabled": True}],
             [{"app_name": "chrome", "limit_mins": 60, "enabled": False}],
             [{"app_name": "chrome", "limit_mins": 0, "enabled": True}],
         ):
-            r = self.client.post("/api/limits", json=payload, headers=self.headers)
-            self.assertEqual(r.status_code, 423)
-            self.assertTrue(r.get_json()["quiz_required"])
-
-        self.assertEqual(self.client.delete("/api/limits/chrome", headers=self.headers).status_code, 423)
-        self.assertEqual(self.client.post("/api/limits/chrome/snooze", json={"minutes": 5}, headers=self.headers).status_code, 423)
-        self.assertEqual(self.client.post("/api/limits/chrome/override", json={"minutes": 15}, headers=self.headers).status_code, 423)
-
-        # Lowering or changing enforcement mode stays allowed without a quiz
-        r_ok = self.client.post(
-            "/api/limits",
-            json=[{"app_name": "chrome", "limit_mins": 45, "enabled": True, "enforcement_mode": "gentle_reminder"}],
-            headers=self.headers,
-        )
-        self.assertEqual(r_ok.status_code, 200)
+            response = self.client.post("/api/limits", json=payload, headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("policy_notice", response.get_json())
+            self.assertTrue(limit_policy.decisions_for("chrome"))
+        self.assertEqual(self.client.delete("/api/limits/chrome", headers=self.headers).status_code, 200)
+        self.assertTrue(limit_policy.decisions_for("chrome"))
+        for action in ("snooze", "override"):
+            response = self.client.post(f"/api/limits/chrome/{action}", json={"minutes": 5}, headers=self.headers)
+            self.assertEqual(response.status_code, 423)
+        self.client.post("/api/limits", json={"app_name": "chrome", "limit_mins": 45,
+                                            "enforcement_mode": "wait"}, headers=self.headers)
+        self.assertEqual(limit_policy.decisions_for("chrome")[0]["level"], "wait")
 
     def test_connectivity_check_requires_explicit_online_quiz_opt_in(self):
         with patch.object(quiz, "is_internet_connected", return_value=False) as connectivity, patch.object(
@@ -264,7 +262,8 @@ class TestQuizIntegration(unittest.TestCase):
             pdata = pass_resp.get_json()
             self.assertTrue(pdata["passed"])
             self.assertEqual(pdata["score"], 10)
-            self.assertEqual(pdata["new_limit_mins"], 80)  # 65 used + 15 extra
+            self.assertIsNone(pdata["new_limit_mins"])
+            self.assertTrue(limit_policy.decisions_for("chrome"))
 
             # Duplicate submit rejected
             dup = self.client.post(
@@ -274,16 +273,8 @@ class TestQuizIntegration(unittest.TestCase):
             )
             self.assertEqual(dup.status_code, 409)
 
-            # Tracker limit evaluation now sees Chrome as under its extended temp limit!
-            lim_status = db.get_limit_status("chrome")
-            decision = enforcement.evaluate_limit(
-                "chrome",
-                lim_status["seconds"],
-                lim_status["limit_mins"],
-                lim_status["enabled"],
-                "notify",
-            )
-            self.assertEqual(decision.action, "none")
+            # Quiz results never lift an already reached limit.
+            self.assertTrue(limit_policy.decisions_for("chrome"))
 
     def test_online_current_affairs_and_single_use_grant_token(self):
         db.set_user_setting("online_quizzes_enabled", True)
@@ -316,13 +307,13 @@ class TestQuizIntegration(unittest.TestCase):
             grant = sub["grant_token"]
             self.assertTrue(grant)
 
-            # First use of single-use grant unlocks snooze
+            # Quiz grants cannot bypass a reached limit.
             ok = self.client.post(
                 "/api/limits/chrome/snooze",
                 json={"minutes": 5, "quiz_grant_token": grant},
                 headers=self.headers,
             )
-            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(ok.status_code, 423)
 
             # Replay of same grant is rejected with 423
             replay = self.client.post(

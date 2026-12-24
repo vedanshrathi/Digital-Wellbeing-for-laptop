@@ -20,6 +20,7 @@ import threading
 import time
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from flask import (
     Response,
     g,
     jsonify,
+    make_response,
     request,
     send_file,
     send_from_directory,
@@ -35,6 +37,7 @@ from flask import (
 )
 
 import db
+import limit_policy
 import quiz
 from config import (
     BASE_DIR,
@@ -77,6 +80,25 @@ HTML_PATH = BASE_DIR / "digital-wellbeing.html"
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 SESSION_COOKIE_NAME = "wellbeing_session"
 TOKEN_HEADER_NAME = "X-Wellbeing-Token"
+LIMIT_NOTICE = "Reached limits stay in effect today. Weaker changes apply tomorrow."
+
+
+def protect_limits(fn):
+    """Latch decisions before a mutation, under the same database write lock."""
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        with db.policy_transaction() as con:
+            locks = limit_policy.refresh()
+            response = make_response(fn(*args, **kwargs))
+            if response.status_code >= 400:
+                con.rollback()
+            if locks and 200 <= response.status_code < 300 and response.is_json:
+                body = response.get_json()
+                if isinstance(body, dict):
+                    body["policy_notice"] = LIMIT_NOTICE
+                    response.set_data(json.dumps(body))
+            return response
+    return wrapped
 BACKUP_NAME = re.compile(r"wellbeing-backup-\d{8}-\d{6}(?:-[0-9a-f]{32})?\.db\Z")
 
 
@@ -356,6 +378,7 @@ def create_app(
         return jsonify(db.get_tracker_health(stale_seconds=cfg.tracking.tracker_stale_seconds))
 
     @flask_app.post("/api/tracking/pause")
+    @protect_limits
     def pause_tracking():
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
@@ -376,6 +399,7 @@ def create_app(
         return jsonify({"paused": True, "paused_until": iso})
 
     @flask_app.post("/api/tracking/resume")
+    @protect_limits
     def resume_tracking():
         db.set_pause_until(None)
         db.publish_event("status", title="Tracking resumed", body="Screen-time tracking is active.")
@@ -577,6 +601,7 @@ def create_app(
         return jsonify(db.get_all_limits())
 
     @flask_app.post("/api/limits")
+    @protect_limits
     def save_limits():
         body = request.get_json(silent=True)
         if body is None:
@@ -588,51 +613,41 @@ def create_app(
             return _error("Too many limit entries in a single request")
 
         validated = [validate_limit_item(it, default_mode=cfg.enforcement.default_mode) for it in items]
-        if cfg.quiz.enabled:
-            header_tok = request.headers.get("X-Quiz-Grant")
-            for raw_item, entry in zip(items, validated, strict=True):
-                state = db.is_app_limit_reached(entry["app_name"])
-                if _is_limit_bypass(state, entry):
-                    tok = header_tok or (raw_item.get("quiz_grant_token") if isinstance(raw_item, dict) else None)
-                    if not db.consume_quiz_grant(entry["app_name"], tok):
-                        return _quiz_lock_error(entry["app_name"], state)
-
         saved = []
-        for entry in validated:
+        for raw, entry in zip(items, validated, strict=True):
+            close = raw.get("close_opt_in")
+            if close is not None and not isinstance(close, bool):
+                return _error("'close_opt_in' must be a boolean")
+        for raw, entry in zip(items, validated, strict=True):
             db.upsert_limit(
                 app_name=entry["app_name"],
                 limit_mins=entry["limit_mins"],
                 enabled=entry["enabled"],
-                enforcement_mode=entry["enforcement_mode"],
+                enforcement_mode=limit_policy.level(entry["enforcement_mode"]),
                 category=entry["category"],
+                close_opt_in=raw.get("close_opt_in"),
             )
             saved.append(entry["app_name"])
         return jsonify({"saved": saved, "count": len(saved)})
 
     @flask_app.delete("/api/limits/<path:app_name>")
+    @protect_limits
     def remove_limit(app_name: str):
         cleaned = validate_app_name(app_name)
-        if cfg.quiz.enabled:
-            state = db.is_app_limit_reached(cleaned)
-            if state["reached"]:
-                body = request.get_json(silent=True) or {}
-                if not db.consume_quiz_grant(cleaned, _extract_grant_token(body)):
-                    return _quiz_lock_error(cleaned, state)
         deleted = db.delete_limit(cleaned)
         if not deleted:
             return _error(f"No limit found for '{cleaned}'", 404)
         return jsonify({"deleted": cleaned})
 
     @flask_app.post("/api/limits/<path:app_name>/snooze")
+    @protect_limits
     def snooze_limit(app_name: str):
         cleaned = validate_app_name(app_name)
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
             return _error("JSON object required")
-        if cfg.quiz.enabled:
-            state = db.is_app_limit_reached(cleaned)
-            if state["reached"] and not db.consume_quiz_grant(cleaned, _extract_grant_token(body)):
-                return _quiz_lock_error(cleaned, state)
+        if limit_policy.decisions_for(cleaned):
+            return _error("This limit has been reached. Use the emergency exit to take a break.", 423)
         minutes = validate_int_range(body.get("minutes", cfg.enforcement.snooze_minutes), "minutes", 1, 60)
         res = db.snooze_app(cleaned, minutes=minutes, daily_limit=cfg.enforcement.daily_snooze_limit)
         if not res["allowed"]:
@@ -640,15 +655,14 @@ def create_app(
         return jsonify(res)
 
     @flask_app.post("/api/limits/<path:app_name>/override")
+    @protect_limits
     def override_limit(app_name: str):
         cleaned = validate_app_name(app_name)
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
             return _error("JSON object required")
-        if cfg.quiz.enabled:
-            state = db.is_app_limit_reached(cleaned)
-            if state["reached"] and not db.consume_quiz_grant(cleaned, _extract_grant_token(body)):
-                return _quiz_lock_error(cleaned, state)
+        if limit_policy.decisions_for(cleaned):
+            return _error("This limit has been reached. Use the emergency exit to take a break.", 423)
         minutes = validate_int_range(body.get("minutes", 30), "minutes", 1, 240)
         until = db.set_app_override(cleaned, minutes=minutes)
         return jsonify({"app_name": cleaned, "override_until": until})
@@ -734,6 +748,7 @@ def create_app(
         ), 201
 
     @flask_app.post("/api/quiz/<int:attempt_id>/submit")
+    @protect_limits
     def quiz_submit(attempt_id: int):
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
@@ -762,7 +777,7 @@ def create_app(
             grant_token = secrets.token_urlsafe(24)
             expires_dt = datetime.now(UTC) + timedelta(minutes=cfg.quiz.grant_ttl_minutes)
             grant_expires_at = expires_dt.isoformat(timespec="seconds").replace("+00:00", "Z")
-            auto_apply = bool(body.get("auto_apply", True))
+            auto_apply = bool(body.get("auto_apply", True)) and not limit_policy.decisions_for(attempt["app_name"])
             saved = db.finalize_quiz_attempt(
                 attempt_id,
                 answers=answers,
@@ -960,6 +975,7 @@ def create_app(
                 "aliases": db.get_user_setting("aliases", {}),
                 "theme": db.get_user_setting("theme", "dark"),
                 "onboarding_done": bool(db.get_user_setting("onboarding_done", False)),
+                "limit_quiz_enabled": bool(db.get_user_setting("limit_quiz_enabled", False)),
                 "online_quizzes_enabled": bool(
                     db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled)
                 ),
@@ -978,12 +994,13 @@ def create_app(
         )
 
     @flask_app.post("/api/settings")
+    @protect_limits
     def save_settings():
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return _error("JSON object required")
         updated = {}
-        for key in ("online_quizzes_enabled", "gemini_quiz_enabled"):
+        for key in ("online_quizzes_enabled", "gemini_quiz_enabled", "limit_quiz_enabled"):
             if key in body and not isinstance(body[key], bool):
                 return _error(f"'{key}' must be a boolean")
         requested_online = body.get(
@@ -1000,6 +1017,7 @@ def create_app(
             if not isinstance(raw_list, list) or not all(isinstance(x, str) for x in raw_list):
                 return _error("'excluded_apps' must be a list of strings")
             cleaned = sorted({normalize_app_id(x) for x in raw_list if x.strip()})
+            limit_policy.set_exclusions(db.get_user_setting("excluded_apps", []), cleaned)
             db.set_user_setting("excluded_apps", cleaned)
             updated["excluded_apps"] = cleaned
         if "focus_distractors" in body:
@@ -1038,6 +1056,9 @@ def create_app(
             if not val:
                 db.set_user_setting("gemini_quiz_enabled", False)
                 updated["gemini_quiz_enabled"] = False
+        if "limit_quiz_enabled" in body:
+            db.set_user_setting("limit_quiz_enabled", body["limit_quiz_enabled"])
+            updated["limit_quiz_enabled"] = body["limit_quiz_enabled"]
         if "gemini_quiz_enabled" in body:
             val = body["gemini_quiz_enabled"]
             db.set_user_setting("gemini_quiz_enabled", val)
@@ -1051,6 +1072,7 @@ def create_app(
         return jsonify(db.get_schedules())
 
     @flask_app.post("/api/schedules")
+    @protect_limits
     def add_schedule():
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
@@ -1071,11 +1093,16 @@ def create_app(
         limit_mins = validate_int_range(body["limit_mins"], "limit_mins", 0, 1440) if body.get("limit_mins") is not None else None
         if stype in {"weekday_limit", "weekend_limit"} and (not app_name or limit_mins is None):
             return _error("Limit schedules require an app name and a limit in minutes")
+        mode = body.get("level", "notify")
+        if not isinstance(mode, str) or mode not in limit_policy.LEVELS:
+            return _error("Level must be notify, wait or block")
         enabled = bool(body.get("enabled", True))
-        sched = db.create_schedule(name, stype, days, start_t, end_t, app_name=app_name, limit_mins=limit_mins, enabled=enabled)
+        sched = db.create_schedule(name, stype, days, start_t, end_t, app_name=app_name,
+                                   limit_mins=limit_mins, enabled=enabled, level=mode)
         return jsonify(sched), 201
 
     @flask_app.patch("/api/schedules/<int:schedule_id>")
+    @protect_limits
     def update_schedule(schedule_id: int):
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
@@ -1086,6 +1113,7 @@ def create_app(
         return jsonify({"id": schedule_id, "enabled": bool(body["enabled"])})
 
     @flask_app.delete("/api/schedules/<int:schedule_id>")
+    @protect_limits
     def remove_schedule(schedule_id: int):
         if not db.delete_schedule(schedule_id):
             return _error("Schedule not found", 404)
@@ -1097,6 +1125,7 @@ def create_app(
         return jsonify(evaluate_category_limits(today_rows, db.get_category_limits()))
 
     @flask_app.post("/api/category-limits")
+    @protect_limits
     def save_category_limit():
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
@@ -1106,10 +1135,15 @@ def create_app(
             return _error("Field 'category' is required")
         limit_mins = validate_int_range(body.get("limit_mins"), "limit_mins", 0, 1440)
         enabled = bool(body.get("enabled", True))
-        db.upsert_category_limit(cat, limit_mins, enabled)
-        return jsonify({"category": cat, "limit_mins": limit_mins, "enabled": enabled})
+        existing = next((x for x in db.get_category_limits() if x["category"].casefold() == cat.casefold()), {})
+        mode = body.get("level", existing.get("level", "notify"))
+        if not isinstance(mode, str) or mode not in limit_policy.LEVELS:
+            return _error("Level must be notify, wait or block")
+        db.upsert_category_limit(cat, limit_mins, enabled, mode)
+        return jsonify({"category": cat, "limit_mins": limit_mins, "enabled": enabled, "level": mode})
 
     @flask_app.delete("/api/category-limits/<path:category>")
+    @protect_limits
     def remove_category_limit(category: str):
         cat = validate_category(category)
         if not cat or not db.delete_category_limit(cat):
@@ -1121,6 +1155,7 @@ def create_app(
         return jsonify(db.get_category_rules())
 
     @flask_app.post("/api/category-rules")
+    @protect_limits
     def save_category_rule():
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
@@ -1134,6 +1169,7 @@ def create_app(
         return jsonify({"pattern": pattern.lower(), "category": cat, "is_focus": is_focus})
 
     @flask_app.delete("/api/category-rules/<int:rule_id>")
+    @protect_limits
     def remove_category_rule(rule_id: int):
         if not db.delete_category_rule(rule_id):
             return _error("Category rule not found", 404)
@@ -1146,6 +1182,7 @@ def create_app(
         return jsonify(db.get_app_detail(cleaned, days=days))
 
     @flask_app.post("/api/apps/<path:app_name>/metadata")
+    @protect_limits
     def app_metadata(app_name: str):
         cleaned = validate_app_name(app_name)
         body = request.get_json(silent=True) or {}
@@ -1154,6 +1191,8 @@ def create_app(
         disp = validate_app_name(body["display_name"]) if body.get("display_name") else None
         cat = validate_category(body["category"]) if body.get("category") else None
         mode = validate_enforcement_mode(body["enforcement_mode"]) if body.get("enforcement_mode") else None
+        if mode:
+            mode = limit_policy.level(mode)
         updated = db.update_app_metadata(cleaned, display_name=disp, category=cat, enforcement_mode=mode)
         return jsonify(updated)
 
@@ -1226,21 +1265,27 @@ def create_app(
         )
 
     @flask_app.post("/api/privacy/delete-range")
+    @protect_limits
     def privacy_delete_range():
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
             return _error("JSON object required")
         start_str, end_str = validate_date_range(body.get("start"), body.get("end"))
+        limit_policy.prepare_privacy_delete()
         counts = db.delete_usage_range(start_str, end_str)
-        return jsonify({"start": start_str, "end": end_str, **counts})
+        return jsonify({"start": start_str, "end": end_str, **counts,
+                        "privacy_notice": "Today's counters for active limits are kept until midnight."})
 
     @flask_app.post("/api/privacy/delete-all")
+    @protect_limits
     def privacy_delete_all():
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict) or body.get("confirm") != "DELETE_ALL":
             return _error("Confirmation required: pass {\"confirm\": \"DELETE_ALL\"}")
+        limit_policy.prepare_privacy_delete()
         counts = db.delete_all_history()
-        return jsonify({"deleted": True, **counts})
+        return jsonify({"deleted": True, **counts,
+                        "privacy_notice": "Today's counters for active limits are kept until midnight."})
 
     @flask_app.post("/api/privacy/backup")
     def privacy_backup():
@@ -1396,14 +1441,30 @@ def main() -> None:
     print(f"\n  Digital Wellbeing API running -> http://{host}:{port}")
     print(f"  Health endpoint               -> http://{host}:{port}/api/health\n")
 
+    stop_file = RUNTIME_DIR / "stop"
+
+    def watch_stop(close):
+        while not stop_file.exists():
+            time.sleep(0.25)
+        close()
+
     try:
-        from waitress import serve  # type: ignore
+        from waitress import create_server
 
         print("  Server engine: waitress (production WSGI)\n")
-        serve(server_app, host=host, port=port, threads=8)
+        server = create_server(server_app, host=host, port=port, threads=8)
+        def close_waitress():
+            server.close()
+            server.task_dispatcher.shutdown(timeout=5)
+        threading.Thread(target=watch_stop, args=(close_waitress,), daemon=True).start()
+        server.run()
     except ImportError:
-        print("  Server engine: Flask threaded loopback (install 'waitress' for production WSGI)\n")
-        server_app.run(host=host, port=port, debug=False, threaded=True)
+        from werkzeug.serving import make_server
+
+        print("  Server engine: Flask threaded loopback\n")
+        server = make_server(host, port, server_app, threaded=True)
+        threading.Thread(target=watch_stop, args=(server.shutdown,), daemon=True).start()
+        server.serve_forever()
 
 
 if __name__ == "__main__":

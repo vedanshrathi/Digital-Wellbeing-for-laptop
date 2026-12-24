@@ -42,7 +42,7 @@ warning_threshold = 80
 reminder_threshold = 95
 
 [enforcement]
-default_mode = "notify"  # notify | gentle_reminder | snooze | focus_restriction | graceful_close
+default_mode = "notify"  # notify | wait | block
 grace_seconds = 5
 daily_snooze_limit = 3
 snooze_minutes = 5

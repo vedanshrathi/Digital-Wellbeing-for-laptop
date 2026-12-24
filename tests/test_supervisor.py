@@ -21,7 +21,7 @@ class TestSupervisorProcesses(unittest.TestCase):
                 "from pathlib import Path\nimport time\n"
                 "flag = Path(__file__).with_suffix('.started')\n"
                 "if not flag.exists():\n    flag.touch()\n    raise SystemExit(1)\n"
-                "while True: time.sleep(.1)\n", encoding="utf-8"
+                "while not (Path(__file__).parent / 'runtime' / 'stop').exists(): time.sleep(.1)\n", encoding="utf-8"
             )
             (folder / "tracker.py").write_text(
                 "from pathlib import Path\nimport time\n"
@@ -63,8 +63,4 @@ class TestSupervisorProcesses(unittest.TestCase):
                 finally:
                     if proc.poll() is None:
                         (runtime / "stop").touch()
-                        try:
-                            proc.wait(timeout=20)
-                        except subprocess.TimeoutExpired:
-                            proc.kill()
-                            proc.wait()
+                        proc.wait(timeout=40)

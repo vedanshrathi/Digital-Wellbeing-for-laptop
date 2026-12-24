@@ -28,7 +28,7 @@ if not re.fullmatch(r"\d+\.\d+\.\d+", APP_VERSION):
 FROZEN = bool(getattr(sys, "frozen", False))
 
 VALID_ENFORCEMENT_MODES = frozenset(
-    {"notify", "gentle_reminder", "snooze", "focus_restriction", "graceful_close"}
+    {"notify", "wait", "block", "gentle_reminder", "snooze", "focus_restriction", "graceful_close"}
 )
 VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 

@@ -14,14 +14,19 @@ Tracks active foreground application time using:
 
 from __future__ import annotations
 
+import json
+import os
 import platform
 import signal
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import db
+import limit_policy
 from alerts import check_and_fire_alerts, notify
 from config import (
     RUNTIME_DIR,
@@ -30,11 +35,10 @@ from config import (
     normalize_app_id,
     setup_logging,
 )
-from enforcement import evaluate_limit, request_graceful_close
+from enforcement import EnforcementDecision, request_graceful_close
 from idle import clamp_elapsed_seconds, get_idle_seconds, is_session_locked
 from services import (
     BreakReminderTracker,
-    get_scheduled_limit_override,
     is_in_quiet_hours,
     scheduled_notices,
 )
@@ -281,6 +285,9 @@ def _apply_enforcement(active: ActiveApp, app_display: str, decision, cfg) -> No
             notify(app_display, "warn", f"Focus reminder - {app_display}",
                    "This app is on your distraction list or has a focus reminder limit.",
                    send_os=cfg.notifications.enabled)
+        elif decision.action == "notify":
+            notify(app_display, "exceeded", f"{app_display} - Limit reached",
+                   "You have reached your daily limit.", send_os=cfg.notifications.enabled)
         else:
             db.publish_event(
                 event_type="enforcement",
@@ -324,8 +331,6 @@ def _process_pending_graceful_close(active: ActiveApp | None) -> None:
 
 def run() -> None:
     global _pending_graceful_close
-    import os
-
     cfg = load_config()
     db.init_db()
     _pending_graceful_close = None
@@ -370,6 +375,10 @@ def run() -> None:
     last_tick = time.monotonic()
     last_heartbeat = 0.0
     last_flush_utc: str | None = None
+    overlay = None
+    overlay_request = None
+    overlay_retry = 0.0
+    close_target = None
 
     db.record_heartbeat(status="active", pid=my_pid)
     buf.sync_history_generation(db.get_history_generation())
@@ -392,6 +401,12 @@ def run() -> None:
             last_prune_day = today
         elapsed = clamp_elapsed_seconds(now_mono - last_tick, max_delta)
         last_tick = now_mono
+        if overlay is not None and overlay_request:
+            foreground = get_active_app_info()
+            overlay_pid = db.get_runtime_state("limit_overlay_pid")
+            if foreground.pid in {overlay.pid, int(overlay_pid) if overlay_pid else overlay.pid}:
+                db.set_runtime_state("limit_overlay_request", json.dumps({**overlay_request, "updated": time.time()}))
+                continue
         if buf.sync_history_generation(db.get_history_generation()):
             # The preceding sample may overlap a deletion request.
             elapsed = 0
@@ -409,7 +424,17 @@ def run() -> None:
         elif idle_timeout_secs > 0 and get_idle_seconds() >= idle_timeout_secs:
             status = "idle"
 
-        if status != "active":
+        if status == "paused" and not is_session_locked() and (
+            idle_timeout_secs <= 0 or get_idle_seconds() < idle_timeout_secs
+        ):
+            paused_app = get_active_app_info().name
+            if limit_policy.is_limited(paused_app) and not limit_policy.excluded_from_limits(paused_app, excluded_all):
+                status = "paused_limited"
+
+        if status not in {"active", "paused_limited"}:
+            if overlay_request is not None:
+                db.set_runtime_state("limit_overlay_request", None)
+                overlay_request = None
             _process_pending_graceful_close(None)
             break_tracker.reset()
             if buf.has_data():
@@ -426,7 +451,6 @@ def run() -> None:
             continue
 
         active = get_active_app_info()
-        _process_pending_graceful_close(active)
         raw_name = active.name[:-4] if active.name.lower().endswith(".exe") else active.name
         app_id = normalize_app_id(raw_name)
         app_display = display_app_name(raw_name, aliases)
@@ -435,8 +459,56 @@ def run() -> None:
             log.info("Active app: %s", app_display)
             last_app = app_display
 
-        if app_id not in excluded_all and elapsed > 0:
+        if status == "active" and app_id not in excluded_all and elapsed > 0:
             buf.add_interval(raw_name, elapsed, datetime.now())
+        if elapsed and not limit_policy.excluded_from_limits(raw_name, excluded_all) and (
+            (status == "active" and app_id not in excluded_all) or limit_policy.is_limited(raw_name)
+        ):
+            limit_policy.record_seconds(raw_name, elapsed, datetime.now())
+
+        decisions = [] if app_id in cfg.enforcement.protected_apps else limit_policy.decisions_for(raw_name)
+        decision = max(decisions, key=lambda d: limit_policy.LEVELS[d["level"]], default=None)
+        if decision and decision["level"] in {"wait", "block"}:
+            overlay_request = {"scope": decision["scope"], "target": decision["target"],
+                               "level": decision["level"], "hwnd": active.hwnd,
+                               "app": app_display, "parent": my_pid, "updated": time.time()}
+            db.set_runtime_state("limit_overlay_request", json.dumps(overlay_request))
+            if (overlay is None or overlay.poll() is not None) and now_mono >= overlay_retry:
+                command = [sys.executable, "run-overlay"] if getattr(sys, "frozen", False) else [
+                    sys.executable, str(Path(__file__).with_name("limit_overlay.py"))]
+                try:
+                    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+                    overlay = subprocess.Popen(command, creationflags=flags)
+                except OSError:
+                    log.exception("Could not open the limit window")
+                    notify(app_display, "warn", "Limit reached", "The limit window could not open.",
+                           send_os=cfg.notifications.enabled)
+                overlay_retry = now_mono + 5
+            if decision["level"] == "block" and decision["close_opt_in"] and active.pid:
+                target = (active.pid, active.hwnd)
+                if close_target != target:
+                    close_target = target
+                    _pending_graceful_close = PendingGracefulClose(
+                        active.pid, active.hwnd, time.monotonic() + min(cfg.enforcement.grace_seconds, 10))
+            else:
+                close_target = None
+                _process_pending_graceful_close(None)
+            _process_pending_graceful_close(active)
+        else:
+            close_target = None
+            if overlay_request is not None:
+                db.set_runtime_state("limit_overlay_request", None)
+                overlay_request = None
+            _process_pending_graceful_close(None)
+            if decision:
+                _apply_enforcement(active, app_display, EnforcementDecision("notify", "limit_reached"), cfg)
+            else:
+                focus = db.get_active_focus_session()
+                distractors = {normalize_app_id(x) for x in db.get_user_setting("focus_distractors", [])
+                               if isinstance(x, str)}
+                if (focus and not focus["paused_at"] and focus["mode"] in {"pomodoro", "deep_work", "custom"}
+                        and app_id in distractors):
+                    _apply_enforcement(active, app_display, EnforcementDecision("focus_block", "focus_active"), cfg)
 
         # Evaluate break reminders respecting quiet hours & user settings
         schedules = db.get_schedules()
@@ -463,41 +535,11 @@ def run() -> None:
                 last_flush_utc = flushed
             check_and_fire_alerts()
 
-            if app_id not in excluded_all:
-                lim_status = db.get_limit_status(raw_name)
-                sched_override = get_scheduled_limit_override(raw_name, schedules)
-                effective_limit = sched_override if sched_override is not None else lim_status["limit_mins"]
-                focus_session = db.get_active_focus_session()
-                focus_distractors = {
-                    normalize_app_id(x)
-                    for x in db.get_user_setting("focus_distractors", [])
-                    if isinstance(x, str)
-                }
-                is_focus_blocked = bool(
-                    focus_session
-                    and not focus_session["paused_at"]
-                    and focus_session["mode"] in {"pomodoro", "deep_work", "custom"}
-                    and app_id in focus_distractors
-                )
-                decision = evaluate_limit(
-                    app_name=app_display,
-                    used_seconds=lim_status["seconds"],
-                    limit_mins=effective_limit,
-                    enabled=lim_status["enabled"] or sched_override is not None,
-                    mode=lim_status["enforcement_mode"] or cfg.enforcement.default_mode,
-                    protected_apps=cfg.enforcement.protected_apps,
-                    pending_seconds=buf.pending_seconds_for(raw_name),
-                    snoozed_until=lim_status.get("snoozed_until"),
-                    override_until=lim_status.get("override_until"),
-                    grace_seconds=cfg.enforcement.grace_seconds,
-                    focus_blocked=is_focus_blocked,
-                )
-                _apply_enforcement(active, app_display, decision, cfg)
-
         if now_mono - last_heartbeat >= heartbeat_interval:
             db.record_heartbeat(status="active", pid=my_pid, last_flush_at=last_flush_utc)
             last_heartbeat = now_mono
 
+    db.set_runtime_state("limit_overlay_request", None)
     log.info("Final flush before exit...")
     last_flush_utc = buf.flush() or last_flush_utc
     db.record_heartbeat(status="stopped", pid=my_pid, last_flush_at=last_flush_utc)
