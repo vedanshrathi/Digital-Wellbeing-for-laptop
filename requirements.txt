@@ -1,17 +1,16 @@
 # ── Core (all platforms) ──────────────────────────────────────────────────────
 flask>=3.0
-psutil>=5.9; sys_platform == "win32"
+waitress>=3.0
+psutil>=5.9
+
+# ── Windows only ─────────────────────────────────────────────────────────────
 pywin32>=306; sys_platform == "win32"
 win10toast>=0.9; sys_platform == "win32"
 
-# ── Windows only ─────────────────────────────────────────────────────────────
-# Installed via platform markers above:
-# pywin32        # win32gui, win32process
-# psutil         # process name lookup / background process management
-# win10toast     # desktop notifications
+# ── Optional macOS / Linux notes ─────────────────────────────────────────────
+# macOS: pip install pyobjc-framework-Cocoa>=10.0
+# Linux: sudo apt install xdotool libnotify-bin xprintidle
 
-# ── macOS only ───────────────────────────────────────────────────────────────
-# pyobjc-framework-Cocoa>=10.0   # AppKit / NSWorkspace
-
-# ── Linux: xdotool installed via apt, no pip package needed ──────────────────
-# sudo apt install xdotool notify-send
+# ── Development / CI (optional) ──────────────────────────────────────────────
+# ruff>=0.6
+# pytest>=8.0

@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-lint-and-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt ruff pyinstaller
+
+      - name: Lint with ruff
+        run: python -m ruff check .
+
+      - name: Run unit and integration tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build Windows desktop executable
+        run: python -m PyInstaller --noconfirm --clean --workpath build/ci-work --distpath build/ci-dist packaging/digital_wellbeing.spec
+
+      - name: Prepare code signing certificate
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+          SIGNING_EXPECTED_THUMBPRINT: ${{ vars.WINDOWS_SIGNING_CERT_THUMBPRINT }}
+        run: |
+          if (-not $env:SIGNING_PFX_BASE64 -or -not $env:SIGNING_PFX_PASSWORD -or -not $env:SIGNING_EXPECTED_THUMBPRINT) {
+            throw 'Tagged releases require the Windows signing PFX, password, and certificate thumbprint repository settings.'
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'digital-wellbeing-signing.pfx'
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGNING_PFX_BASE64))
+          $password = ConvertTo-SecureString $env:SIGNING_PFX_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item -LiteralPath $pfxPath -Force
+          $thumb = ($cert.Thumbprint -replace '\s', '').ToUpperInvariant()
+          $expected = ($env:SIGNING_EXPECTED_THUMBPRINT -replace '\s', '').ToUpperInvariant()
+          if ($thumb -ne $expected) { throw "Imported signing certificate thumbprint does not match the configured value." }
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $signTool = Get-ChildItem -LiteralPath $sdkRoot -Filter signtool.exe -Recurse | Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } | Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+          if (-not $signTool) { throw 'Windows SDK signtool.exe was not found.' }
+          $exe = 'build/ci-dist/DigitalWellbeing.exe'
+          & $signTool.FullName sign /fd SHA256 /sha1 $thumb /tr http://timestamp.digicert.com /td SHA256 $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Signing the application executable failed.' }
+          "PUBLISHER_THUMBPRINT=$thumb" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          winget install --id JRSoftware.InnoSetup.7 -e --silent --accept-source-agreements --accept-package-agreements
+
+      - name: Compile per-user installer
+        shell: pwsh
+        run: |
+          $version = python -c "import tomllib; print(tomllib.load(open('config.toml', 'rb'))['app']['version'])"
+          if ($LASTEXITCODE -ne 0 -or -not $version) { throw 'Could not read the app version from config.toml.' }
+          if ($env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Release tag $env:GITHUB_REF_NAME must match config.toml version $version."
+          }
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe' }
+          if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup compiler was not found.' }
+          $thumb = if ($env:PUBLISHER_THUMBPRINT) { $env:PUBLISHER_THUMBPRINT } else { '' }
+          & $iscc "/DAppVersion=$version" '/DSourceDir=build/ci-dist' "/DPublisherThumbprint=$thumb" packaging/windows_installer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
+
+      - name: Sign Windows installer
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $signTool = Get-ChildItem -LiteralPath $sdkRoot -Filter signtool.exe -Recurse | Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } | Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+          if (-not $signTool) { throw 'Windows SDK signtool.exe was not found.' }
+          $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Thumbprint -eq $env:PUBLISHER_THUMBPRINT } | Select-Object -First 1
+          if (-not $cert) { throw 'Signing certificate is no longer available.' }
+          & $signTool.FullName sign /fd SHA256 /sha1 $env:PUBLISHER_THUMBPRINT /tr http://timestamp.digicert.com /td SHA256 'build/ci-dist/DigitalWellbeingSetup.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Signing the Windows installer failed.' }
+
+      - name: Smoke test packaged executable
+        run: python tests/packaged_smoke.py build/ci-dist/DigitalWellbeing.exe
+
+      - name: Generate checksums
+        shell: pwsh
+        run: |
+          foreach ($name in @('DigitalWellbeing.exe', 'DigitalWellbeingSetup.exe')) {
+            $hash = (Get-FileHash "build/ci-dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name" | Out-File "build/ci-dist/$name.sha256" -Encoding ascii
+          }
+
+      - name: Retain Windows build artifacts
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DigitalWellbeing-windows-${{ github.sha }}
+          path: |
+            build/ci-dist/DigitalWellbeing.exe
+            build/ci-dist/DigitalWellbeing.exe.sha256
+            build/ci-dist/DigitalWellbeingSetup.exe
+            build/ci-dist/DigitalWellbeingSetup.exe.sha256
+          if-no-files-found: error
+          retention-days: 14

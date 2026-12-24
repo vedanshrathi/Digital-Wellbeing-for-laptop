@@ -1,113 +1,76 @@
 """
-tracker.py — Background App Usage Tracker
-==========================================
-Polls the active window every 2 seconds, accumulates seconds in memory,
-and flushes to SQLite every 10 seconds.
-
-Platform support:
-  Linux   →  xdotool         (sudo apt install xdotool)
-  macOS   →  pyobjc-Cocoa    (pip install pyobjc-framework-Cocoa)
-  Windows →  pywin32 + psutil (pip install pywin32 psutil)
-
-Run:
-    python tracker.py
-
-Stop with Ctrl-C (flushes data before exit).
+tracker.py — Accurate Background App Usage Tracker
+==================================================
+Tracks active foreground application time using:
+  - Real monotonic elapsed-time accounting (clamped across sleep/wake gaps)
+  - Idle/AFK detection and Windows lock-screen exclusion
+  - Exact (app_id, date, hour) buffering for accurate midnight rollovers
+  - Consistent app normalization and user-defined display aliases
+  - Manual pause support synced via SQLite runtime_state
+  - Periodic tracker heartbeat for honest dashboard health status
+  - Safe non-destructive limit enforcement (default: notify only)
+  - UTF-8 rotating logs and graceful shutdown flush
 """
 
-import sys
-import time
-import signal
-import logging
+from __future__ import annotations
+
 import platform
+import signal
 import subprocess
+import time
 from dataclasses import dataclass
-from datetime import date, datetime
-from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
-from db import init_db, get_connection, get_limit_status, DB_PATH
-from alerts import check_and_fire_alerts
-
-# ── Config ────────────────────────────────────────────────────────────────────
-
-POLL_INTERVAL  = 2    # seconds — how often we sample the active window
-FLUSH_INTERVAL = 10   # seconds — how often we write to SQLite
-ENFORCE_LIMITS = True
-ENFORCEMENT_NOTICE_INTERVAL = 30
-ENFORCEMENT_GRACE_SECONDS = 3
-
-ENFORCEMENT_EXEMPT_APPS = {
-    "unknown",
-    "system",
-    "idle",
-    "explorer",
-    "finder",
-    "python",
-    "pythonw",
-    "powershell",
-    "pwsh",
-    "cmd",
-    "conhost",
-    "windowsterminal",
-    "terminal",
-}
-
-# ── Logging ───────────────────────────────────────────────────────────────────
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s  %(levelname)-7s  %(message)s",
-    datefmt="%H:%M:%S",
+import db
+from alerts import check_and_fire_alerts, notify
+from config import (
+    RUNTIME_DIR,
+    display_app_name,
+    load_config,
+    normalize_app_id,
+    setup_logging,
 )
-log = logging.getLogger("tracker")
+from enforcement import evaluate_limit, request_graceful_close
+from idle import clamp_elapsed_seconds, get_idle_seconds, is_session_locked
+from services import BreakReminderTracker, get_scheduled_limit_override, is_in_quiet_hours, scheduled_notices
 
 OS = platform.system()
-_last_enforcement_notice: dict[str, float] = {}
+log = setup_logging("tracker", log_file=RUNTIME_DIR / "tracker-app.log")
 
 
 @dataclass(frozen=True)
 class ActiveApp:
     name: str
     pid: int | None = None
+    hwnd: int | None = None
 
-# ── Active window detection (platform-specific) ───────────────────────────────
+
+# ── Active Window Detection (platform-specific) ───────────────────────────────
+
 
 def get_active_app() -> str:
-    """Return the name of the currently focused application."""
     return get_active_app_info().name
 
 
 def get_active_app_info() -> ActiveApp:
-    """
-    Return the name and process id of the currently focused application.
-    Falls back to 'Unknown' on any error.
-    """
     try:
         if OS == "Linux":
             return _linux_active()
-        elif OS == "Darwin":
+        if OS == "Darwin":
             return _macos_active()
-        elif OS == "Windows":
+        if OS == "Windows":
             return _windows_active()
-        else:
-            return ActiveApp("Unknown")
     except Exception as exc:
         log.debug("Window probe error: %s", exc)
-        return ActiveApp("Unknown")
+    return ActiveApp("Unknown")
 
 
 def _linux_active() -> ActiveApp:
-    """Use xdotool to read the active window name."""
     win_id = subprocess.check_output(
         ["xdotool", "getactivewindow"],
         stderr=subprocess.DEVNULL,
         text=True,
-    ).strip()
-
-    title = subprocess.check_output(
-        ["xdotool", "getwindowname", win_id],
-        stderr=subprocess.DEVNULL,
-        text=True,
+        timeout=2,
     ).strip()
 
     pid = None
@@ -116,251 +79,382 @@ def _linux_active() -> ActiveApp:
             ["xdotool", "getwindowpid", win_id],
             stderr=subprocess.DEVNULL,
             text=True,
+            timeout=2,
         ).strip()
         pid = int(raw_pid) if raw_pid else None
     except Exception:
         pid = None
 
-    # Strip document names like "file.py — Visual Studio Code"
-    for sep in (" – ", " - ", " | ", " — "):
-        if sep in title:
-            return ActiveApp(title.split(sep)[-1].strip(), pid)
+    if pid:
+        try:
+            import psutil  # type: ignore
 
-    return ActiveApp(title.split()[0] if title else "Unknown", pid)
+            return ActiveApp(psutil.Process(pid).name(), pid=pid)
+        except Exception:
+            # Process metadata may be unavailable. Window titles can contain private data.
+            pass
+    return ActiveApp("Unknown", pid=pid)
 
 
 def _macos_active() -> ActiveApp:
-    """Use AppKit (pyobjc) to read the frontmost application."""
     from AppKit import NSWorkspace  # type: ignore
-    ws  = NSWorkspace.sharedWorkspace()
+
+    ws = NSWorkspace.sharedWorkspace()
     app = ws.frontmostApplication()
     if not app:
         return ActiveApp("Unknown")
-    return ActiveApp(app.localizedName(), app.processIdentifier())
+    return ActiveApp(app.localizedName(), pid=app.processIdentifier())
 
 
 def _windows_active() -> ActiveApp:
-    """Use win32gui + psutil to get the active process name."""
-    import win32gui       # type: ignore
-    import win32process   # type: ignore
-    import psutil         # type: ignore
+    import psutil  # type: ignore
+    import win32process  # type: ignore
+    import win32gui  # type: ignore
 
     hwnd = win32gui.GetForegroundWindow()
+    if not hwnd:
+        return ActiveApp("Unknown")
     _, pid = win32process.GetWindowThreadProcessId(hwnd)
     try:
         name = psutil.Process(pid).name()
-        return ActiveApp(name.replace(".exe", "").replace(".EXE", ""), pid)
+        clean = name[:-4] if name.lower().endswith(".exe") else name
+        return ActiveApp(clean, pid=pid, hwnd=hwnd)
     except (psutil.NoSuchProcess, psutil.AccessDenied):
-        # Fall back to window title first word
-        title = win32gui.GetWindowText(hwnd)
-        return ActiveApp(title.split()[0] if title else "Unknown", pid)
+        return ActiveApp("Unknown", pid=pid, hwnd=hwnd)
 
 
-# ── In-memory buffer ──────────────────────────────────────────────────────────
-
-def _normalize_app_name(app_name: str) -> str:
-    return app_name.strip().lower().replace(".exe", "")
-
-
-def _limit_block(app_name: str, pending_seconds: int = 0) -> dict | None:
-    if not ENFORCE_LIMITS or _normalize_app_name(app_name) in ENFORCEMENT_EXEMPT_APPS:
-        return None
-
-    status = get_limit_status(app_name)
-    limit_mins = status.get("limit_mins")
-    enabled = bool(status.get("enabled"))
-    if not enabled or not limit_mins or limit_mins <= 0:
-        return None
-
-    used_seconds = int(status.get("seconds") or 0) + pending_seconds
-    limit_seconds = int(limit_mins) * 60
-    if used_seconds < limit_seconds:
-        return None
-
-    return {
-        "used_seconds": used_seconds,
-        "limit_seconds": limit_seconds,
-        "limit_mins": int(limit_mins),
-    }
-
-
-def _enforce_limit(active: ActiveApp, block: dict):
-    now = time.monotonic()
-    last_notice = _last_enforcement_notice.get(active.name, 0)
-    if now - last_notice >= ENFORCEMENT_NOTICE_INTERVAL:
-        log.warning(
-            "Limit active: closing %s (used=%ds, limit=%ds)",
-            active.name,
-            block["used_seconds"],
-            block["limit_seconds"],
-        )
-        _last_enforcement_notice[active.name] = now
-
-    if active.pid is None:
-        return
-
-    try:
-        if OS == "Windows":
-            _close_windows_app(active.pid, active.name)
-        elif OS in {"Linux", "Darwin"}:
-            _terminate_pid(active.pid)
-    except Exception as exc:
-        log.warning("Could not close %s after limit reached: %s", active.name, exc)
-
-
-def _terminate_pid(pid: int):
-    import os
-
-    if pid == os.getpid():
-        return
-    os.kill(pid, signal.SIGTERM)
-
-
-def _close_windows_app(pid: int, app_name: str):
-    import os
-    import win32con       # type: ignore
-    import win32gui       # type: ignore
-    import win32process   # type: ignore
-    import psutil         # type: ignore
-
-    if pid == os.getpid():
-        return
-
-    hwnd = win32gui.GetForegroundWindow()
-    _, foreground_pid = win32process.GetWindowThreadProcessId(hwnd)
-    if foreground_pid == pid:
-        win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
-        time.sleep(ENFORCEMENT_GRACE_SECONDS)
-
-    app_name_lower = app_name.lower().replace(".exe", "")
-    for proc in psutil.process_iter(['pid', 'name']):
-        try:
-            if proc.info['pid'] == os.getpid():
-                continue
-            proc_name = proc.info['name']
-            if proc_name and proc_name.lower().replace(".exe", "") == app_name_lower:
-                proc.terminate()
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            pass
+# ── Date-Safe In-Memory Session Buffer ────────────────────────────────────────
 
 
 class SessionBuffer:
     """
-    Accumulates active seconds per (app, hour) in RAM between DB flushes.
-
-    Structure:
-        { ("Chrome", 14): 24, ("VS Code", 14): 18, ... }
-        key = (app_name, hour_0_to_23)
+    Accumulates active seconds keyed by (display_name, iso_date, hour_0_to_23).
+    Keying by exact date guarantees midnight rollovers attribute every second
+    to the day it actually occurred.
     """
 
-    def __init__(self):
-        self._data: dict[tuple[str, int], int] = {}
+    def __init__(self, flush_interval: int = 10):
+        self._data: dict[tuple[str, str, int], int] = {}
+        self._flush_interval = max(1, int(flush_interval))
         self._last_flush: float = time.monotonic()
+        self._history_generation: int | None = None
 
-    def add(self, app: str, secs: int = POLL_INTERVAL):
-        hour = datetime.now().hour          # capture the current clock hour
-        key  = (app, hour)
-        self._data[key] = self._data.get(key, 0) + secs
+    def sync_history_generation(self, generation: int) -> bool:
+        """Discard buffered data when history was deleted. Return whether it changed."""
+        changed = self._history_generation is not None and self._history_generation != generation
+        if changed:
+            self._data.clear()
+        self._history_generation = generation
+        return changed
 
-    def pending_seconds_for(self, app: str) -> int:
-        return sum(secs for (name, _hour), secs in self._data.items() if name == app)
+    def add(self, app_name: str, secs: int, when: datetime | None = None) -> None:
+        if secs <= 0:
+            return
+        ts = when or datetime.now()
+        day_str = ts.date().isoformat()
+        hour = ts.hour
+        key = (app_name, day_str, hour)
+        self._data[key] = self._data.get(key, 0) + int(secs)
+
+    def add_interval(self, app_name: str, secs: int, ending_at: datetime) -> None:
+        """Allocate a sampled interval across local hour and date boundaries."""
+        if secs <= 0:
+            return
+        ending_at = ending_at.replace(microsecond=0)
+        cursor = ending_at - timedelta(seconds=secs)
+        while cursor < ending_at:
+            boundary = cursor.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+            stop = min(boundary, ending_at)
+            seconds = int((stop - cursor).total_seconds())
+            self.add(app_name, seconds, when=cursor)
+            cursor = stop
+
+    def pending_seconds_for(self, app_name: str, day_str: str | None = None) -> int:
+        target_id = normalize_app_id(app_name)
+        target_day = day_str or datetime.now().date().isoformat()
+        return sum(
+            secs
+            for (name, d, _h), secs in self._data.items()
+            if normalize_app_id(name) == target_id and d == target_day
+        )
 
     def due(self) -> bool:
-        return (time.monotonic() - self._last_flush) >= FLUSH_INTERVAL
+        return (time.monotonic() - self._last_flush) >= self._flush_interval
 
-    def flush(self):
+    def has_data(self) -> bool:
+        return bool(self._data)
+
+    def flush(self) -> str | None:
         if not self._data:
             self._last_flush = time.monotonic()
-            return
+            return None
 
-        today = date.today().isoformat()
-        now   = datetime.now().isoformat(timespec="seconds")
+        now_local = datetime.now().isoformat(timespec="seconds")
+        now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
-        # Aggregate daily totals from the hourly buffer for the usage table
-        daily: dict[str, int] = {}
-        for (app, _hour), secs in self._data.items():
-            daily[app] = daily.get(app, 0) + secs
+        daily: dict[tuple[str, str], int] = {}
+        hourly_rows: list[tuple[str, str, int, int]] = []
+        for (app_name, day_str, hour), secs in self._data.items():
+            daily[(app_name, day_str)] = daily.get((app_name, day_str), 0) + secs
+            hourly_rows.append((app_name, day_str, hour, secs))
 
-        with get_connection() as con:
-            # 1. Upsert daily totals (existing behaviour)
-            con.executemany("""
+        with db.get_connection() as con:
+            # Serialize the generation check with privacy deletion and the writes.
+            con.execute("BEGIN IMMEDIATE")
+            row = con.execute("SELECT value FROM runtime_state WHERE key = 'history_generation'").fetchone()
+            generation = int(row[0] or 0) if row else 0
+            if self._history_generation is not None and generation != self._history_generation:
+                self._data.clear()
+                self._history_generation = generation
+                self._last_flush = time.monotonic()
+                return None
+            con.executemany(
+                """
                 INSERT INTO usage (app_name, date, seconds, last_seen)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT(app_name, date) DO UPDATE SET
                     seconds   = seconds + excluded.seconds,
                     last_seen = excluded.last_seen
-            """, [(app, today, secs, now) for app, secs in daily.items()])
-
-            # 2. Upsert per-hour breakdown into usage_hourly (NEW)
-            con.executemany("""
+                """,
+                [(app, day, secs, now_local) for (app, day), secs in daily.items()],
+            )
+            con.executemany(
+                """
                 INSERT INTO usage_hourly (app_name, date, hour, seconds)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT(app_name, date, hour) DO UPDATE SET
                     seconds = seconds + excluded.seconds
-            """, [(app, today, hour, secs) for (app, hour), secs in self._data.items()])
+                """,
+                hourly_rows,
+            )
 
-        log.debug(
-            "DB flush — %d app(s)  [%s]",
-            len(daily),
-            ", ".join(f"{a}:{s}s" for a, s in daily.items()),
-        )
-
+        log.debug("DB flush: %d app-day entries", len(daily))
         self._data.clear()
         self._last_flush = time.monotonic()
+        return now_utc
 
 
-# ── Main ──────────────────────────────────────────────────────────────────────
+# ── Safe Enforcement Dispatch ─────────────────────────────────────────────────
 
-def run():
-    init_db()
-    log.info("Tracker started  |  OS=%s  |  DB=%s", OS, DB_PATH)
-    log.info("Poll every %ds, flush every %ds. Press Ctrl-C to stop.", POLL_INTERVAL, FLUSH_INTERVAL)
+_last_notice_at: dict[str, float] = {}
+ENFORCEMENT_NOTICE_COOLDOWN = 60.0
 
-    buf     = SessionBuffer()
+
+def _apply_enforcement(active: ActiveApp, app_display: str, decision, cfg) -> None:
+    if decision.action == "none":
+        return
+
+    now = time.monotonic()
+    app_id = normalize_app_id(app_display)
+    last = _last_notice_at.get(app_id, float("-inf"))
+    if now - last >= ENFORCEMENT_NOTICE_COOLDOWN:
+        log.info(
+            "Enforcement [%s] for %s (used=%ds / limit=%ds)",
+            decision.action,
+            app_display,
+            decision.used_seconds,
+            decision.limit_seconds,
+        )
+        if decision.action == "focus_block":
+            notify(app_display, "warn", f"Focus reminder - {app_display}",
+                   "This app is on your distraction list or has a focus reminder limit.",
+                   send_os=cfg.notifications.enabled)
+        else:
+            db.publish_event(
+                event_type="enforcement",
+                app_name=app_display,
+                level="exceeded",
+                title=f"{app_display} - Limit reached",
+                body=f"Enforcement mode: {decision.action.replace('_', ' ')}",
+                payload={"action": decision.action, "pct": decision.pct},
+            )
+        _last_notice_at[app_id] = now
+
+    if decision.action == "graceful_close" and now - last >= ENFORCEMENT_NOTICE_COOLDOWN:
+        # Explicit opt-in only: wait briefly then send WM_CLOSE to the single active window.
+        if decision.grace_seconds > 0:
+            time.sleep(min(decision.grace_seconds, 10))
+        request_graceful_close(active.pid, active.hwnd)
+
+
+# ── Main Loop ─────────────────────────────────────────────────────────────────
+
+
+def run() -> None:
+    import os
+
+    cfg = load_config()
+    db.init_db()
+
+    if cfg.privacy.retention_days > 0:
+        pruned = db.prune_old_data(cfg.privacy.retention_days)
+        if any(pruned.values()):
+            log.info("Retention cleanup removed old rows: %s", pruned)
+    last_prune_day = datetime.now().date()
+
+    poll_interval = cfg.tracking.poll_interval
+    flush_interval = cfg.tracking.flush_interval
+    idle_timeout_secs = cfg.tracking.idle_timeout_minutes * 60
+    max_delta = cfg.tracking.max_poll_delta_seconds
+    heartbeat_interval = cfg.tracking.heartbeat_interval
+    excluded = set(cfg.tracking.excluded_apps)
+    aliases = dict(cfg.tracking.aliases)
+
+    log.info(
+        "Tracker started | OS=%s | poll=%ds | flush=%ds | idle=%dm | mode=%s",
+        OS,
+        poll_interval,
+        flush_interval,
+        cfg.tracking.idle_timeout_minutes,
+        cfg.enforcement.default_mode,
+    )
+
+    buf = SessionBuffer(flush_interval=flush_interval)
+    break_tracker = BreakReminderTracker()
     running = True
+    my_pid = os.getpid()
 
     def _stop(sig, _frame):
         nonlocal running
-        log.info("Signal %s — shutting down…", sig)
+        log.info("Signal %s received - shutting down cleanly", sig)
         running = False
 
-    signal.signal(signal.SIGINT,  _stop)
+    signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
 
     last_app = ""
-    while running:
+    last_tick = time.monotonic()
+    last_heartbeat = 0.0
+    last_flush_utc: str | None = None
+
+    db.record_heartbeat(status="active", pid=my_pid)
+    buf.sync_history_generation(db.get_history_generation())
+
+    while running and not (RUNTIME_DIR / "stop").exists():
+        next_poll = time.monotonic() + poll_interval
+        while running and not (RUNTIME_DIR / "stop").exists():
+            remaining = next_poll - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(remaining, 0.25))
+        if not running or (RUNTIME_DIR / "stop").exists():
+            break
+        now_mono = time.monotonic()
+        today = datetime.now().date()
+        if today != last_prune_day and cfg.privacy.retention_days > 0:
+            pruned = db.prune_old_data(cfg.privacy.retention_days)
+            if any(pruned.values()):
+                log.info("Retention cleanup removed old rows: %s", pruned)
+            last_prune_day = today
+        elapsed = clamp_elapsed_seconds(now_mono - last_tick, max_delta)
+        last_tick = now_mono
+        if buf.sync_history_generation(db.get_history_generation()):
+            # The preceding sample may overlap a deletion request.
+            elapsed = 0
+
+        # Dynamic user exclusions / pause state
+        pause_state = db.get_pause_state()
+        user_excluded = db.get_user_setting("excluded_apps", [])
+        excluded_all = excluded | {normalize_app_id(x) for x in user_excluded if isinstance(x, str)}
+
+        status = "active"
+        if pause_state["paused"]:
+            status = "paused"
+        elif is_session_locked():
+            status = "locked"
+        elif idle_timeout_secs > 0 and get_idle_seconds() >= idle_timeout_secs:
+            status = "idle"
+
+        if status != "active":
+            break_tracker.reset()
+            if buf.has_data():
+                flushed = buf.flush()
+                if flushed:
+                    last_flush_utc = flushed
+                check_and_fire_alerts()
+            if now_mono - last_heartbeat >= heartbeat_interval:
+                db.record_heartbeat(status=status, pid=my_pid, last_flush_at=last_flush_utc)
+                last_heartbeat = now_mono
+            if status != last_app:
+                log.info("Tracking state: %s", status)
+                last_app = status
+            continue
+
         active = get_active_app_info()
-        app = active.name
+        raw_name = active.name[:-4] if active.name.lower().endswith(".exe") else active.name
+        app_id = normalize_app_id(raw_name)
+        app_display = display_app_name(raw_name, aliases)
 
-        # Log app switches at INFO level so the console is readable
-        if app != last_app:
-            log.info("Active app: %s", app)
-            last_app = app
+        if app_display != last_app:
+            log.info("Active app: %s", app_display)
+            last_app = app_display
 
-        block = _limit_block(app)
-        if block:
-            _enforce_limit(active, block)
-            time.sleep(POLL_INTERVAL)
-            continue
+        if app_id not in excluded_all and elapsed > 0:
+            buf.add_interval(raw_name, elapsed, datetime.now())
 
-        buf.add(app)
-        block = _limit_block(app, buf.pending_seconds_for(app))
-        if block:
-            buf.flush()
-            check_and_fire_alerts()
-            _enforce_limit(active, block)
-            time.sleep(POLL_INTERVAL)
-            continue
+        # Evaluate break reminders respecting quiet hours & user settings
+        schedules = db.get_schedules()
+        quiet = is_in_quiet_hours(schedules)
+        for notice in scheduled_notices(schedules):
+            if db.claim_schedule_notice(notice["id"], notice["occurrence"]):
+                notify("Wellbeing", "info", notice["title"], notice["body"], send_os=cfg.notifications.enabled)
+        break_cfg = db.get_user_setting("break_reminders", None)
+        if isinstance(break_cfg, dict):
+            break_tracker.update_config(break_cfg)
+        for rem in break_tracker.tick(elapsed, quiet_hours=quiet):
+            notify(
+                app_name="Wellbeing",
+                level="warn",
+                title=rem["title"],
+                body=rem["body"],
+                send_os=cfg.notifications.enabled,
+            )
 
+        # Flush periodically and evaluate alerts + safe enforcement
         if buf.due():
-            buf.flush()
+            flushed = buf.flush()
+            if flushed:
+                last_flush_utc = flushed
             check_and_fire_alerts()
 
-        time.sleep(POLL_INTERVAL)
+            if app_id not in excluded_all:
+                lim_status = db.get_limit_status(raw_name)
+                sched_override = get_scheduled_limit_override(raw_name, schedules)
+                effective_limit = sched_override if sched_override is not None else lim_status["limit_mins"]
+                focus_session = db.get_active_focus_session()
+                focus_distractors = {
+                    normalize_app_id(x)
+                    for x in db.get_user_setting("focus_distractors", [])
+                    if isinstance(x, str)
+                }
+                is_focus_blocked = bool(
+                    focus_session
+                    and not focus_session["paused_at"]
+                    and focus_session["mode"] in {"pomodoro", "deep_work", "custom"}
+                    and app_id in focus_distractors
+                )
+                decision = evaluate_limit(
+                    app_name=app_display,
+                    used_seconds=lim_status["seconds"],
+                    limit_mins=effective_limit,
+                    enabled=lim_status["enabled"] or sched_override is not None,
+                    mode=lim_status["enforcement_mode"] or cfg.enforcement.default_mode,
+                    protected_apps=cfg.enforcement.protected_apps,
+                    pending_seconds=buf.pending_seconds_for(raw_name),
+                    snoozed_until=lim_status.get("snoozed_until"),
+                    override_until=lim_status.get("override_until"),
+                    grace_seconds=cfg.enforcement.grace_seconds,
+                    focus_blocked=is_focus_blocked,
+                )
+                _apply_enforcement(active, app_display, decision, cfg)
 
-    # Always flush remaining data on clean exit
-    log.info("Final flush before exit…")
-    buf.flush()
+        if now_mono - last_heartbeat >= heartbeat_interval:
+            db.record_heartbeat(status="active", pid=my_pid, last_flush_at=last_flush_utc)
+            last_heartbeat = now_mono
+
+    log.info("Final flush before exit...")
+    last_flush_utc = buf.flush() or last_flush_utc
+    db.record_heartbeat(status="stopped", pid=my_pid, last_flush_at=last_flush_utc)
     log.info("Tracker stopped.")
 
 

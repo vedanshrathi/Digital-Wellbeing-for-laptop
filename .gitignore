@@ -6,3 +6,6 @@ wellbeing.db-wal
 wellbeing.db-shm
 .wellbeing-runtime/
 .architectiq/
+build/
+dist/
+.venv/

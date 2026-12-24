@@ -1,0 +1,84 @@
+# Digital Wellbeing configuration file
+# All values are validated at startup with safe defaults.
+
+[app]
+name = "Digital Wellbeing"
+version = "0.9.0"
+
+[server]
+host = "127.0.0.1"
+port = 5000
+max_content_length_bytes = 1048576  # 1 MiB
+rate_limit_per_minute = 240
+require_local_token = true
+
+[tracking]
+poll_interval = 2
+flush_interval = 10
+idle_timeout_minutes = 5
+max_poll_delta_seconds = 15
+heartbeat_interval = 5
+tracker_stale_seconds = 20
+excluded_apps = [
+    "unknown",
+    "system",
+    "idle",
+    "lockapp",
+]
+
+[tracking.aliases]
+code = "Visual Studio Code"
+msedge = "Microsoft Edge"
+chrome = "Google Chrome"
+winword = "Microsoft Word"
+excel = "Microsoft Excel"
+powerpnt = "Microsoft PowerPoint"
+windowsterminal = "Windows Terminal"
+pwsh = "PowerShell"
+
+[notifications]
+enabled = true
+warning_threshold = 80
+reminder_threshold = 95
+
+[enforcement]
+default_mode = "notify"  # notify | gentle_reminder | snooze | focus_restriction | graceful_close
+grace_seconds = 5
+daily_snooze_limit = 3
+snooze_minutes = 5
+protected_apps = [
+    "unknown",
+    "system",
+    "idle",
+    "explorer",
+    "finder",
+    "python",
+    "pythonw",
+    "powershell",
+    "pwsh",
+    "cmd",
+    "conhost",
+    "windowsterminal",
+    "terminal",
+    "lockapp",
+]
+
+[quiz]
+enabled = true
+question_count = 10
+pass_threshold = 7
+default_extra_mins = 15
+max_extra_mins = 60
+grant_ttl_minutes = 10
+network_timeout_seconds = 4
+retry_cooldown_seconds = 0
+
+[privacy]
+retention_days = 90
+use_os_data_dir = false
+db_filename = "wellbeing.db"
+
+[logging]
+level = "INFO"
+max_bytes = 2097152  # 2 MiB
+backup_count = 3

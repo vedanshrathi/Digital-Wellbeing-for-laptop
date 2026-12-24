@@ -1,0 +1,90 @@
+"""Start and exercise the PyInstaller bundle using isolated test data."""
+
+from __future__ import annotations
+
+import http.cookiejar
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import socket
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("Usage: python tests/packaged_smoke.py PATH_TO_EXECUTABLE")
+        return 2
+    exe = Path(sys.argv[1]).resolve()
+    if not exe.is_file():
+        print(f"Executable not found: {exe}")
+        return 2
+
+    with tempfile.TemporaryDirectory(prefix="wellbeing-package-smoke-") as tmp:
+        root = Path(tmp)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        env = dict(os.environ, WELLBEING_RUNTIME_DIR=str(root / "runtime"),
+                   WELLBEING_DB_PATH=str(root / "test.db"), WELLBEING_PORT=str(port), PYTHONUTF8="1")
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        base = f"http://127.0.0.1:{port}"
+
+        def command(action: str) -> None:
+            subprocess.run([str(exe), action], env=env, creationflags=flags, check=True, timeout=50)
+
+        def request(path: str, method: str = "GET", token: str | None = None,
+                    payload: dict | None = None) -> tuple[bytes, dict[str, str]]:
+            headers = {"X-Wellbeing-Token": token} if token else {}
+            body = json.dumps(payload).encode("utf-8") if payload is not None else None
+            if body is not None:
+                headers["Content-Type"] = "application/json"
+            req = urllib.request.Request(base + path, data=body, headers=headers, method=method)
+            with opener.open(req, timeout=5) as response:
+                return response.read(), dict(response.headers.items())
+
+        started = False
+        try:
+            command("start")
+            started = True
+            deadline = time.monotonic() + 40
+            while time.monotonic() < deadline:
+                try:
+                    health = json.loads(request("/api/health")[0])
+                    if health["tracker"] == "running":
+                        break
+                except (OSError, urllib.error.URLError, json.JSONDecodeError):
+                    time.sleep(0.5)
+            else:
+                raise RuntimeError("Packaged supervisor did not become healthy")
+            if b"Digital Wellbeing" not in request("/")[0]:
+                raise RuntimeError("Packaged dashboard did not load")
+            if not request("/assets/charts.js")[0]:
+                raise RuntimeError("Packaged static assets did not load")
+            token = json.loads(request("/api/session")[0])["token"]
+            session, _ = request("/api/focus/start", "POST", token,
+                                 {"mode": "custom", "duration_mins": 2, "label": "Package test"})
+            session_id = json.loads(session)["id"]
+            request(f"/api/focus/{session_id}/complete", "POST", token, {"completed": False})
+            backup, _ = request("/api/privacy/backup", "POST", token, {})
+            backup_name = json.loads(backup)["filename"]
+            raw, _ = request("/api/privacy/backups/" + backup_name)
+            if not raw.startswith(b"SQLite format 3\x00"):
+                raise RuntimeError("Downloaded backup is not a SQLite database")
+            print("Packaged startup, assets, API, focus sessions, verified backups, and download passed")
+        finally:
+            if started:
+                try:
+                    command("stop")
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print(f"Warning: packaged supervisor shutdown reported: {exc}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,917 +1,2673 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Wellbeing — Screen Time Dashboard</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<title>Digital Wellbeing — Screen Time &amp; Focus Dashboard</title>
+<script src="assets/charts.js"></script>
+<link rel="stylesheet" href="assets/motion.css">
 <style>
 :root {
   --bg: #0c0c0f; --bg2: #141417; --bg3: #1c1c21; --bg4: #242428;
-  --border: rgba(255,255,255,.07); --border2: rgba(255,255,255,.12);
-  --text: #f0efe8; --text2: #8a8982; --text3: #4a4948;
+  --border: rgba(255,255,255,.08); --border2: rgba(255,255,255,.15);
+  --text: #f3f2ec; --text2: #a8a79f; --text3: #a09f98;
   --accent: #7ee8a2; --accent2: #5bc4f5; --warn: #f5a623;
   --danger: #f06060; --purple: #b09ef8;
-  --mono: 'DM Mono', monospace; --sans: 'Sora', sans-serif;
-  --radius: 12px; --radius-lg: 18px;
+  --mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, ui-monospace, monospace;
+  --sans: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
+  --radius: 12px; --radius-lg: 16px;
+}
+html[data-theme="light"] {
+  --bg: #f6f7f9; --bg2: #ffffff; --bg3: #eef0f4; --bg4: #e2e6ed;
+  --border: rgba(15,23,42,.08); --border2: rgba(15,23,42,.15);
+  --text: #111827; --text2: #4b5563; --text3: #525b68;
+  --accent: #0f9f5f; --accent2: #0284c7; --warn: #c27803;
+  --danger: #dc2626; --purple: #6d28d9;
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; min-height: 100vh; overflow-x: hidden; }
-body::before { content:''; position:fixed; inset:0; background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E"); opacity:.025; pointer-events:none; z-index:1000; }
+body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; min-height: 100vh; overflow-x: hidden; line-height: 1.45; }
+:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
 
-.app-shell { display:grid; grid-template-columns:220px 1fr; min-height:100vh; }
+.app-shell { display: grid; grid-template-columns: 230px 1fr; min-height: 100vh; }
 
-.sidebar { background:var(--bg2); border-right:1px solid var(--border); padding:28px 0; position:sticky; top:0; height:100vh; display:flex; flex-direction:column; }
-.logo { padding:0 24px 28px; border-bottom:1px solid var(--border); margin-bottom:20px; }
-.logo-mark { display:flex; align-items:center; gap:10px; }
-.logo-icon { width:32px; height:32px; background:linear-gradient(135deg,var(--accent),var(--accent2)); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:16px; }
-.logo-text { font-size:15px; font-weight:600; letter-spacing:-.02em; }
-.logo-sub { font-size:10px; color:var(--text3); font-family:var(--mono); letter-spacing:.08em; text-transform:uppercase; margin-top:2px; }
-.nav { display:flex; flex-direction:column; gap:2px; padding:0 12px; flex:1; }
-.nav-item { display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:8px; cursor:pointer; color:var(--text2); font-size:13px; font-weight:400; transition:all .15s; border:none; background:none; width:100%; text-align:left; }
-.nav-item:hover { background:var(--bg3); color:var(--text); }
-.nav-item.active { background:var(--bg4); color:var(--text); font-weight:500; }
-.nav-item.active .nav-dot { background:var(--accent); box-shadow:0 0 8px var(--accent); }
-.nav-icon { font-size:16px; width:20px; text-align:center; }
-.nav-dot { width:6px; height:6px; border-radius:50%; background:var(--text3); margin-left:auto; transition:all .2s; }
-.sidebar-footer { padding:16px 24px 0; border-top:1px solid var(--border); margin-top:auto; }
-.status-pill { display:flex; align-items:center; gap:8px; background:rgba(126,232,162,.08); border:1px solid rgba(126,232,162,.2); border-radius:20px; padding:7px 12px; font-size:11px; color:var(--accent); font-family:var(--mono); }
-.pulse { width:7px; height:7px; border-radius:50%; background:var(--accent); animation:pulse 2s infinite; }
-@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(1.3)} }
+.sidebar { background: var(--bg2); border-right: 1px solid var(--border); padding: 24px 0; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; }
+.logo { padding: 0 22px 22px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.logo-mark { display: flex; align-items: center; gap: 10px; }
+.logo-icon { width: 32px; height: 32px; background: linear-gradient(135deg,var(--accent),var(--accent2)); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #0c0c0f; font-weight: 700; font-size: 14px; }
+.logo-text { font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
+.logo-sub { font-size: 10px; color: var(--text3); font-family: var(--mono); letter-spacing: .08em; text-transform: uppercase; margin-top: 2px; }
+.nav { display: flex; flex-direction: column; gap: 3px; padding: 0 12px; flex: 1; overflow-y: auto; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px; cursor: pointer; color: var(--text2); font-size: 13px; border: none; background: none; width: 100%; text-align: left; font-family: var(--sans); transition: background .15s, color .15s; }
+.nav-item:hover { background: var(--bg3); color: var(--text); }
+.nav-item.active { background: var(--bg4); color: var(--text); font-weight: 600; }
+.nav-item.active .nav-dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.nav-icon { width: 18px; text-align: center; font-size: 14px; }
+.nav-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text3); margin-left: auto; }
+.sidebar-footer { padding: 14px 16px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 
-.main { display:flex; flex-direction:column; min-height:100vh; }
-.topbar { display:flex; align-items:center; justify-content:space-between; padding:20px 32px; border-bottom:1px solid var(--border); background:var(--bg); position:sticky; top:0; z-index:100; }
-.topbar-left h2 { font-size:20px; font-weight:600; letter-spacing:-.03em; }
-.topbar-left p { font-size:12px; color:var(--text2); margin-top:2px; font-family:var(--mono); }
-.topbar-right { display:flex; align-items:center; gap:10px; }
-.btn { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border-radius:8px; font-size:12px; font-weight:500; cursor:pointer; border:1px solid var(--border2); background:var(--bg3); color:var(--text); font-family:var(--sans); transition:all .15s; }
-.btn:hover { background:var(--bg4); }
-.btn-accent { background:var(--accent); color:#0c0c0f; border-color:transparent; font-weight:600; }
-.btn-accent:hover { background:#9ef5b8; }
-.content { padding:28px 32px; flex:1; }
-.section { display:none; animation:fadeIn .3s ease; }
-.section.active { display:block; }
-@keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+.status-pill { display: flex; align-items: center; gap: 8px; border-radius: 20px; padding: 7px 12px; font-size: 11px; font-family: var(--mono); border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); }
+.status-pill.active { background: rgba(126,232,162,.10); border-color: rgba(126,232,162,.30); color: var(--accent); }
+.status-pill.paused { background: rgba(245,166,35,.10); border-color: rgba(245,166,35,.35); color: var(--warn); }
+.status-pill.reconnecting { background: rgba(245,166,35,.12); border-color: rgba(245,166,35,.40); color: var(--warn); }
+.status-pill.unavailable { background: rgba(240,96,96,.10); border-color: rgba(240,96,96,.35); color: var(--danger); }
+.pulse { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.status-pill.active .pulse { animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.45;transform:scale(1.25)} }
 
-.metrics-row { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:24px; }
-.metric-card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius-lg); padding:18px 20px; position:relative; overflow:hidden; transition:border-color .2s; }
-.metric-card:hover { border-color:var(--border2); }
-.metric-card::after { content:''; position:absolute; top:0; left:0; right:0; height:2px; background:var(--card-accent,var(--accent)); opacity:.6; }
-.metric-label { font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:.08em; font-family:var(--mono); margin-bottom:10px; }
-.metric-value { font-size:28px; font-weight:600; letter-spacing:-.04em; line-height:1; margin-bottom:8px; }
-.metric-change { font-size:11px; font-family:var(--mono); }
-.metric-change.up { color:var(--danger); }
-.metric-change.down { color:var(--accent); }
-.metric-change.neutral { color:var(--text2); }
-.metric-icon { position:absolute; right:16px; top:16px; font-size:20px; opacity:.3; }
+.main { display: flex; flex-direction: column; min-height: 100vh; min-width: 0; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 28px; border-bottom: 1px solid var(--border); background: var(--bg); position: sticky; top: 0; z-index: 100; flex-wrap: wrap; }
+.topbar-left h1 { font-size: 19px; font-weight: 600; letter-spacing: -.03em; }
+.topbar-left p { font-size: 12px; color: var(--text2); margin-top: 2px; font-family: var(--mono); }
+.topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
-.grid3 { display:grid; grid-template-columns:2fr 1fr; gap:16px; margin-bottom:16px; }
-.card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius-lg); padding:22px 24px; }
-.card-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
-.card-title { font-size:12px; color:var(--text2); text-transform:uppercase; letter-spacing:.1em; font-family:var(--mono); }
-.card-badge { font-size:10px; font-family:var(--mono); padding:3px 8px; border-radius:20px; background:var(--bg4); color:var(--text2); }
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid var(--border2); background: var(--bg3); color: var(--text); font-family: var(--sans); transition: background .15s, border-color .15s; }
+.btn:hover { background: var(--bg4); }
+.btn-accent { background: var(--accent); color: #0c0c0f; border-color: transparent; font-weight: 600; }
+.btn-accent:hover { filter: brightness(1.06); }
+.btn-danger { background: rgba(240,96,96,.12); color: var(--danger); border-color: rgba(240,96,96,.35); }
+.btn-danger:hover { background: rgba(240,96,96,.22); }
+.btn-warn { background: rgba(245,166,35,.12); color: var(--warn); border-color: rgba(245,166,35,.35); }
+.btn-sm { padding: 5px 10px; font-size: 11px; }
 
-.app-row { display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--border); }
-.app-row:last-child { border-bottom:none; padding-bottom:0; }
-.app-row:first-child { padding-top:0; }
-.app-avatar { width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; font-family:var(--mono); flex-shrink:0; }
-.app-meta { flex:1; min-width:0; }
-.app-name { font-size:13px; font-weight:500; margin-bottom:5px; }
-.app-bar-track { height:4px; background:var(--bg4); border-radius:2px; overflow:hidden; }
-.app-bar-fill { height:100%; border-radius:2px; transition:width .6s ease; }
-.app-right { text-align:right; flex-shrink:0; }
-.app-time { font-size:13px; font-family:var(--mono); font-weight:500; }
-.app-limit { font-size:10px; color:var(--text3); margin-top:2px; font-family:var(--mono); }
-.app-status { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+.content { padding: 24px 28px 40px; flex: 1; }
+.section { display: none; }
+.section.active { display: block; animation: fadeIn .22s ease; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
 
-.alert-item { display:flex; gap:12px; padding:12px 0; border-bottom:1px solid var(--border); align-items:flex-start; }
-.alert-item:last-child { border-bottom:none; padding-bottom:0; }
-.alert-item:first-child { padding-top:0; }
-.alert-icon { width:28px; height:28px; border-radius:7px; display:flex; align-items:center; justify-content:center; font-size:12px; flex-shrink:0; margin-top:1px; }
-.alert-body { flex:1; }
-.alert-title { font-size:13px; font-weight:500; margin-bottom:3px; }
-.alert-time { font-size:11px; color:var(--text3); font-family:var(--mono); }
+.metrics-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+.metric-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px 18px; position: relative; overflow: hidden; }
+.metric-card::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--card-accent, var(--accent)); opacity: .75; }
+.metric-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: .07em; font-family: var(--mono); margin-bottom: 8px; }
+.metric-value { font-size: 26px; font-weight: 600; letter-spacing: -.04em; line-height: 1.05; margin-bottom: 6px; }
+.metric-change { font-size: 11px; font-family: var(--mono); color: var(--text2); }
 
-.ring-wrap { display:flex; align-items:center; gap:24px; }
-.ring-canvas-wrap { position:relative; flex-shrink:0; }
-.ring-center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
-.ring-center-value { font-size:20px; font-weight:600; letter-spacing:-.04em; }
-.ring-center-label { font-size:10px; color:var(--text3); font-family:var(--mono); text-transform:uppercase; margin-top:2px; }
-.ring-legend { flex:1; }
-.legend-item { display:flex; align-items:center; gap:8px; padding:5px 0; font-size:12px; }
-.legend-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
-.legend-name { flex:1; color:var(--text2); }
-.legend-val { font-family:var(--mono); font-size:11px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.grid3 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 16px; }
+.card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px 22px; margin-bottom: 16px; }
+.grid2 .card, .grid3 .card { margin-bottom: 0; }
+.card-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.card-title { font-size: 12px; color: var(--text2); text-transform: uppercase; letter-spacing: .09em; font-family: var(--mono); }
+.card-badge { font-size: 10px; font-family: var(--mono); padding: 3px 8px; border-radius: 20px; background: var(--bg4); color: var(--text2); }
 
-.heatmap-container { overflow-x:auto; }
-.heatmap-table { border-collapse:collapse; width:100%; }
-.hm-hour-label { font-size:10px; color:var(--text3); font-family:var(--mono); text-align:right; padding-right:10px; white-space:nowrap; width:40px; }
-.hm-day-head { font-size:10px; color:var(--text2); font-family:var(--mono); text-align:center; padding-bottom:8px; letter-spacing:.05em; text-transform:uppercase; }
-.hm-cell { width:36px; height:24px; border-radius:4px; cursor:pointer; transition:transform .1s; }
-.hm-cell:hover { transform:scale(1.2); }
+.quick-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.insight-banner { background: var(--bg3); border: 1px solid var(--border2); border-left: 3px solid var(--accent2); border-radius: var(--radius); padding: 12px 16px; font-size: 13px; color: var(--text); margin-bottom: 16px; }
 
-.limit-item { display:flex; align-items:center; gap:14px; padding:14px 0; border-bottom:1px solid var(--border); }
-.limit-item:last-child { border-bottom:none; }
-.limit-app-info { flex:1; min-width:0; }
-.limit-app-name { font-size:13px; font-weight:500; margin-bottom:4px; }
-.limit-app-today { font-size:11px; color:var(--text3); font-family:var(--mono); }
-.limit-controls { display:flex; align-items:center; gap:10px; }
-.limit-input { width:72px; padding:7px 10px; background:var(--bg3); border:1px solid var(--border2); border-radius:8px; color:var(--text); font-family:var(--mono); font-size:13px; text-align:center; outline:none; transition:border-color .2s; }
-.limit-input:focus { border-color:var(--accent); }
-.limit-input:disabled { opacity:.35; cursor:not-allowed; }
-.limit-unit { font-size:11px; color:var(--text3); font-family:var(--mono); }
-.toggle-switch { position:relative; width:36px; height:20px; cursor:pointer; }
-.toggle-switch input { opacity:0; width:0; height:0; position:absolute; }
-.toggle-track { position:absolute; inset:0; background:var(--bg4); border:1px solid var(--border2); border-radius:10px; transition:all .2s; }
-.toggle-switch input:checked ~ .toggle-track { background:rgba(126,232,162,.2); border-color:var(--accent); }
-.toggle-thumb { position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:var(--text3); transition:all .2s; }
-.toggle-switch input:checked ~ .toggle-thumb { left:19px; background:var(--accent); }
-.limit-pct { font-size:11px; font-family:var(--mono); width:44px; text-align:right; }
+.app-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.app-row:last-child { border-bottom: none; padding-bottom: 0; }
+.app-avatar { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; font-family: var(--mono); flex-shrink: 0; }
+.app-meta { flex: 1; min-width: 0; }
+.app-name-line { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; flex-wrap: wrap; }
+.app-name { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-tag { font-size: 10px; font-family: var(--mono); padding: 1px 6px; border-radius: 10px; background: var(--bg4); color: var(--text2); }
+.app-bar-track { height: 5px; background: var(--bg4); border-radius: 3px; overflow: hidden; }
+.app-bar-fill { height: 100%; border-radius: 3px; transition: width .4s ease; }
+.app-right { text-align: right; flex-shrink: 0; }
+.app-time { font-size: 13px; font-family: var(--mono); font-weight: 500; }
+.app-limit { font-size: 10px; color: var(--text3); margin-top: 2px; font-family: var(--mono); }
 
-.chart-wrap { position:relative; width:100%; height:260px; }
-.chart-wrap-sm { position:relative; width:100%; height:200px; }
-.week-stat-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:16px; }
-.week-stat { background:var(--bg3); border-radius:var(--radius); padding:14px 16px; text-align:center; }
-.week-stat-val { font-size:20px; font-weight:600; letter-spacing:-.03em; margin-bottom:4px; }
-.week-stat-label { font-size:10px; color:var(--text3); font-family:var(--mono); text-transform:uppercase; letter-spacing:.07em; }
+.alert-item { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); align-items: flex-start; }
+.alert-item:last-child { border-bottom: none; }
+.alert-icon { width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
+.alert-title { font-size: 13px; font-weight: 500; }
+.alert-time { font-size: 11px; color: var(--text3); font-family: var(--mono); }
 
-/* Empty state */
-.empty-state { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:40px 20px; color:var(--text3); gap:12px; text-align:center; }
-.empty-state .icon { font-size:32px; opacity:.4; }
-.empty-state .msg { font-size:13px; line-height:1.6; }
-.empty-state .sub { font-size:11px; font-family:var(--mono); color:var(--text3); }
+.ring-wrap { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.ring-canvas-wrap { position: relative; width: 140px; height: 140px; flex-shrink: 0; }
+.ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+.ring-center-value { font-size: 19px; font-weight: 600; }
+.ring-center-label { font-size: 10px; color: var(--text3); font-family: var(--mono); text-transform: uppercase; }
+.ring-legend { flex: 1; min-width: 140px; }
+.legend-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; }
+.legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.legend-name { flex: 1; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend-val { font-family: var(--mono); font-size: 11px; }
 
-/* Loading spinner */
-.spinner { width:20px; height:20px; border:2px solid var(--border2); border-top-color:var(--accent); border-radius:50%; animation:spin .7s linear infinite; margin:auto; }
-@keyframes spin { to { transform:rotate(360deg); } }
-.loading-row { padding:20px; display:flex; justify-content:center; }
+.controls-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+[hidden] { display: none !important; }
+.input, .select { background: var(--bg3); border: 1px solid var(--border2); border-radius: 8px; color: var(--text); font-family: var(--sans); font-size: 12px; padding: 7px 10px; }
+.input-mono { font-family: var(--mono); }
+.limit-item { display: grid; grid-template-columns: 34px 1.2fr auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.limit-item:last-child { border-bottom: none; }
+.limit-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.limit-input { width: 68px; padding: 6px 8px; background: var(--bg3); border: 1px solid var(--border2); border-radius: 8px; color: var(--text); font-family: var(--mono); font-size: 12px; text-align: center; }
+.preset-btn { padding: 4px 7px; font-size: 10px; font-family: var(--mono); border-radius: 6px; border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); cursor: pointer; }
+.preset-btn:hover { color: var(--text); background: var(--bg4); }
+.toggle-switch { position: relative; width: 34px; height: 19px; cursor: pointer; display: inline-block; flex-shrink: 0; }
+.toggle-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.toggle-track { position: absolute; inset: 0; background: var(--bg4); border: 1px solid var(--border2); border-radius: 10px; transition: all .2s; }
+.toggle-switch input:checked ~ .toggle-track { background: rgba(126,232,162,.2); border-color: var(--accent); }
+.toggle-thumb { position: absolute; top: 3px; left: 3px; width: 13px; height: 13px; border-radius: 50%; background: var(--text3); transition: all .2s; }
+.toggle-switch input:checked ~ .toggle-thumb { left: 18px; background: var(--accent); }
 
-::-webkit-scrollbar { width:6px; height:6px; }
-::-webkit-scrollbar-track { background:transparent; }
-::-webkit-scrollbar-thumb { background:var(--bg4); border-radius:3px; }
+.heatmap-container { overflow-x: auto; }
+.heatmap-table { border-collapse: collapse; width: 100%; }
+.hm-hour-label { font-size: 10px; color: var(--text3); font-family: var(--mono); text-align: right; padding-right: 8px; white-space: nowrap; }
+.hm-day-head { font-size: 10px; color: var(--text2); font-family: var(--mono); text-align: center; padding-bottom: 6px; }
+.hm-cell { min-width: 24px; height: 18px; border-radius: 3px; border: 0; padding: 0; display: block; width: 100%; cursor: pointer; }
+.hm-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.toast { position:fixed; bottom:24px; right:24px; background:var(--bg3); border:1px solid var(--accent); color:var(--accent); padding:12px 18px; border-radius:var(--radius); font-size:13px; font-family:var(--mono); z-index:9999; transform:translateY(60px); opacity:0; transition:all .3s cubic-bezier(.34,1.56,.64,1); }
-.toast.show { transform:translateY(0); opacity:1; }
+.timer-display { font-size: 56px; font-weight: 600; font-family: var(--mono); letter-spacing: -.04em; text-align: center; padding: 18px 0; }
+.timer-controls { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 
-@media (max-width:1100px) { .metrics-row { grid-template-columns:repeat(2,1fr); } .grid2,.grid3 { grid-template-columns:1fr; } }
-@media (max-width:768px) { .app-shell { grid-template-columns:1fr; } .sidebar { display:none; } .content { padding:20px 16px; } .topbar { padding:16px; } }
+.chart-wrap { position: relative; width: 100%; height: 240px; }
+.chart-wrap-sm { position: relative; width: 100%; height: 190px; }
+.week-stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+.week-stat { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; text-align: center; }
+.week-stat-val { font-size: 21px; font-weight: 600; margin-bottom: 3px; }
+.week-stat-label { font-size: 10px; color: var(--text3); font-family: var(--mono); text-transform: uppercase; }
+
+.kv-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.kv-row:last-child { border-bottom: none; }
+.kv-key { color: var(--text2); }
+.kv-val { font-family: var(--mono); font-size: 12px; }
+
+.empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px 16px; color: var(--text3); text-align: center; gap: 6px; }
+.unsaved-bar { display: none; background: rgba(245,166,35,.12); border: 1px solid rgba(245,166,35,.4); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 12px; margin-bottom: 12px; }
+.unsaved-bar.show { display: flex; align-items: center; justify-content: space-between; }
+
+.toast { position: fixed; bottom: 24px; right: 24px; background: var(--bg2); border: 1px solid var(--accent); color: var(--text); padding: 10px 16px; border-radius: var(--radius); font-size: 12px; font-family: var(--mono); z-index: 9999; transform: translateY(80px); opacity: 0; transition: all .25s ease; max-width: 340px; }
+.toast.error { border-color: var(--danger); color: var(--danger); }
+.toast.show { transform: translateY(0); opacity: 1; }
+
+.modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.62); z-index: 500; align-items: center; justify-content: center; padding: 16px; }
+.modal-backdrop.show { display: flex; }
+.modal { background: var(--bg2); border: 1px solid var(--border2); border-radius: var(--radius-lg); max-width: 540px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 22px 24px; }
+.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.modal-header h2 { font-size: 17px; font-weight: 600; }
+.app-row.clickable { cursor: pointer; border-radius: 8px; padding-left: 6px; padding-right: 6px; }
+.app-row.clickable:hover { background: var(--bg3); }
+
+.mobile-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; background: var(--bg2); border-top: 1px solid var(--border); z-index: 200; justify-content: space-around; padding: 6px 4px; }
+.mobile-nav button { background: none; border: none; color: var(--text2); font-size: 10px; font-family: var(--mono); padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.mobile-nav button.active { color: var(--accent); background: var(--bg3); }
+.skip-link { position: fixed; left: 12px; top: -80px; z-index: 1000; padding: 10px 16px; background: var(--bg2); color: var(--text); }
+.skip-link:focus { top: 12px; }
+.status-pill { width: 100%; text-align: left; cursor: pointer; }
+.toggle-switch:focus-within { outline: 2px solid var(--accent2); outline-offset: 3px; }
+.mobile-nav button { min-height: 42px; padding: 6px; font-size: 11px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[hidden] { display: none !important; }
+
+@media (max-width: 1100px) { .metrics-row { grid-template-columns: repeat(2, 1fr); } .grid2, .grid3 { grid-template-columns: 1fr; } }
+@media (max-width: 780px) {
+  .app-shell { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .mobile-nav { display: flex; }
+  .content { padding: 16px 14px 80px; }
+  .topbar { padding: 14px; }
+  .limit-item { grid-template-columns: 34px 1fr; }
+  .limit-controls { grid-column: 1 / -1; justify-content: flex-start; }
+}
 </style>
 </head>
 <body>
 <div class="app-shell">
-  <aside class="sidebar">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <aside class="sidebar" aria-label="Primary navigation">
     <div class="logo">
       <div class="logo-mark">
-        <div class="logo-icon">🌿</div>
+        <div class="logo-icon" aria-hidden="true">W</div>
         <div>
           <div class="logo-text">Wellbeing</div>
-          <div class="logo-sub">Screen Tracker</div>
+          <div class="logo-sub">Desktop Tracker</div>
         </div>
       </div>
     </div>
-    <nav class="nav">
-      <button class="nav-item active" onclick="showSection('today')"><span class="nav-icon">⬡</span> Today<span class="nav-dot"></span></button>
-      <button class="nav-item" onclick="showSection('week')"><span class="nav-icon">◈</span> Weekly Report<span class="nav-dot"></span></button>
-      <button class="nav-item" onclick="showSection('limits')"><span class="nav-icon">◎</span> App Limits<span class="nav-dot"></span></button>
-      <button class="nav-item" onclick="showSection('heatmap')"><span class="nav-icon">▦</span> Heatmap<span class="nav-dot"></span></button>
+    <nav class="nav" id="sidebar-nav">
+      <div class="nav-indicator" id="nav-indicator" aria-hidden="true"></div>
+      <button class="nav-item active" data-sec="overview" onclick="showSection('overview')"><span class="nav-icon" aria-hidden="true">◈</span> Overview</button>
+      <button class="nav-item" data-sec="analytics" onclick="showSection('analytics')"><span class="nav-icon" aria-hidden="true">▤</span> Analytics</button>
+      <button class="nav-item" data-sec="focus" onclick="showSection('focus')"><span class="nav-icon" aria-hidden="true">◉</span> Focus</button>
+      <button class="nav-item" data-sec="limits" onclick="showSection('limits')"><span class="nav-icon" aria-hidden="true">◎</span> Limits</button>
+      <button class="nav-item" data-sec="settings" onclick="showSection('settings')"><span class="nav-icon" aria-hidden="true">⚙</span> Settings</button>
     </nav>
     <div class="sidebar-footer">
-      <div class="status-pill"><div class="pulse"></div><span id="status-text">Connecting…</span></div>
+      <button class="status-pill unavailable" id="status-pill" onclick="showSection('diagnostics')" title="View system health">
+        <span class="pulse" aria-hidden="true"></span>
+        <span id="status-text" aria-live="polite">Checking…</span>
+      </button>
+      <div class="footer-actions">
+        <button class="btn btn-sm" style="flex:1;justify-content:center" onclick="openCmdk()" aria-label="Open command palette">⌘K</button>
+        <button class="btn btn-sm" style="flex:1;justify-content:center" id="theme-btn" onclick="toggleTheme()" aria-label="Toggle theme">☀ Light</button>
+      </div>
     </div>
   </aside>
 
-  <main class="main">
-    <div class="topbar">
+  <main class="main" id="main-content" tabindex="-1">
+    <header class="topbar">
       <div class="topbar-left">
-        <h2 id="section-title">Today's Overview</h2>
-        <p id="section-date">Loading…</p>
+        <h1 id="section-title" tabindex="-1">Overview</h1>
+        <p id="section-date">Connecting…</p>
       </div>
       <div class="topbar-right">
-        <button class="btn" onclick="refreshAll()">⟳ Refresh</button>
-        <button class="btn btn-accent" onclick="exportCSV()">↓ Export</button>
+        <button class="btn btn-warn" id="pause-toggle-btn" onclick="quickPauseToggle()">Pause 15m</button>
+        <button class="btn btn-accent" onclick="showSection('focus')">Start Focus</button>
+        <button class="btn" onclick="refreshAll()" aria-label="Refresh current view" title="Refresh">↻</button>
+        <div class="dropdown-wrap" id="export-dropdown">
+          <button class="btn" onclick="toggleExportMenu(event)" aria-haspopup="menu" aria-expanded="false">Export ▾</button>
+          <div class="dropdown-menu" role="menu">
+            <button role="menuitem" onclick="exportData('csv');closeExportMenu()">Download CSV</button>
+            <button role="menuitem" onclick="exportData('json');closeExportMenu()">Download JSON</button>
+          </div>
+        </div>
       </div>
-    </div>
+    </header>
 
     <div class="content">
+      <div class="offline-banner" id="offline-banner" role="alert"></div>
 
-      <!-- TODAY -->
-      <div class="section active" id="sec-today">
+      <!-- OVERVIEW -->
+      <section class="section active" id="sec-overview" aria-label="Today's overview">
         <div class="metrics-row">
-          <div class="metric-card" style="--card-accent:var(--accent2)">
-            <span class="metric-icon">⏱</span>
-            <div class="metric-label">Screen Time</div>
+          <div class="metric-card clickable reveal" style="--card-accent:var(--accent2);--stagger:0" role="button" tabindex="0" onclick="showSection('analytics')" onkeydown="if(event.key==='Enter')showSection('analytics')">
+            <div class="metric-label">Screen Time <span class="metric-hint">Analytics →</span></div>
             <div class="metric-value" id="m-total">—</div>
-            <div class="metric-change neutral" id="m-apps">— apps tracked</div>
+            <div class="metric-change" id="m-goal" onclick="event.stopPropagation();showSection('settings')" title="Click to edit goal">Goal: —</div>
+            <div class="goal-track"><div class="goal-fill" id="m-goal-fill"></div></div>
           </div>
-          <div class="metric-card" style="--card-accent:var(--purple)">
-            <span class="metric-icon">⬡</span>
-            <div class="metric-label">Apps Used</div>
-            <div class="metric-value" id="m-appcount">—</div>
-            <div class="metric-change neutral">since midnight</div>
+          <div class="metric-card clickable reveal" style="--card-accent:var(--accent);--stagger:1" role="button" tabindex="0" onclick="showSection('focus')" onkeydown="if(event.key==='Enter')showSection('focus')">
+            <div class="metric-label">Focus Time <span class="metric-hint">Focus →</span></div>
+            <div class="metric-value" id="m-focus">—</div>
+            <div class="metric-change" id="m-streak">Streak: —</div>
           </div>
-          <div class="metric-card" style="--card-accent:var(--danger)">
-            <span class="metric-icon">⚠</span>
-            <div class="metric-label">Limits Exceeded</div>
+          <div class="metric-card clickable reveal" style="--card-accent:var(--danger);--stagger:2" role="button" tabindex="0" onclick="showSection('limits')" onkeydown="if(event.key==='Enter')showSection('limits')">
+            <div class="metric-label">Limits Exceeded <span class="metric-hint">Limits →</span></div>
             <div class="metric-value" id="m-exceeded">—</div>
-            <div class="metric-change neutral" id="m-exceeded-apps">—</div>
+            <div class="metric-change" id="m-exceeded-apps">—</div>
           </div>
-          <div class="metric-card" style="--card-accent:var(--accent)">
-            <span class="metric-icon">◈</span>
-            <div class="metric-label">Alerts Fired</div>
+          <div class="metric-card clickable reveal" style="--card-accent:var(--purple);--stagger:3" role="button" tabindex="0" onclick="jumpToAlerts()" onkeydown="if(event.key==='Enter')jumpToAlerts()">
+            <div class="metric-label">Alerts Fired <span class="metric-hint">Jump ↓</span></div>
             <div class="metric-value" id="m-alerts">—</div>
-            <div class="metric-change neutral">today</div>
+            <div class="metric-change" id="m-appcount">— apps used</div>
           </div>
         </div>
-        <div class="grid3">
-          <div class="card">
-            <div class="card-header"><span class="card-title">Top Apps</span><span class="card-badge">Today</span></div>
-            <div id="today-app-list"><div class="loading-row"><div class="spinner"></div></div></div>
-          </div>
-          <div class="card">
-            <div class="card-header"><span class="card-title">Breakdown</span><span class="card-badge">By app</span></div>
-            <div id="ring-container"><div class="loading-row"><div class="spinner"></div></div></div>
-          </div>
-        </div>
-        <div class="grid2">
-          <div class="card">
-            <div class="card-header"><span class="card-title">Recent Alerts</span><span class="card-badge" id="alert-badge">today</span></div>
-            <div id="alerts-list"><div class="loading-row"><div class="spinner"></div></div></div>
-          </div>
-          <div class="card">
-            <div class="card-header"><span class="card-title">Hourly Activity</span><span class="card-badge">last 12h</span></div>
-            <div class="chart-wrap-sm"><canvas id="hourlyChart"></canvas></div>
-          </div>
-        </div>
-      </div>
 
-      <!-- WEEKLY -->
-      <div class="section" id="sec-week">
+        <button class="insight-banner reveal" style="--stagger:4" id="overview-insight" onclick="cycleInsight()" title="Click for next insight">Loading recent insights…</button>
+
+        <div class="grid3">
+          <div class="card reveal" style="--stagger:5">
+            <div class="card-header"><span class="card-title">Top Applications</span></div>
+            <div id="today-app-list"><div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line full"></div></div></div><div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line short"></div><div class="skeleton skeleton-line full"></div></div></div></div>
+          </div>
+          <div class="card reveal" style="--stagger:6">
+            <div class="card-header"><span class="card-title">Breakdown</span></div>
+            <div id="ring-container"><div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div></div></div>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="card reveal" id="alerts-card" style="--stagger:7">
+            <div class="card-header"><span class="card-title">Recent Alerts</span><span class="card-badge" id="alert-badge">0</span></div>
+            <div id="alerts-list"><div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div></div></div>
+          </div>
+          <div class="card reveal" style="--stagger:8">
+            <div class="card-header"><span class="card-title">Hourly Activity</span><span class="card-badge" id="hourly-badge">Today</span></div>
+            <div class="chart-wrap-sm"><canvas id="hourlyChart" role="img" aria-label="Today's hourly activity" aria-describedby="hourly-summary"></canvas></div>
+            <p class="sr-only" id="hourly-summary"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ANALYTICS -->
+      <section class="section" id="sec-analytics" aria-label="Analytics and heatmap">
+        <div class="controls-bar">
+          <label for="range-select" class="kv-key">Range:</label>
+          <select class="select" id="range-select" onchange="loadAnalytics(false)">
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+          <input class="input input-mono" type="date" id="analytics-start" aria-label="Custom start date">
+          <input class="input input-mono" type="date" id="analytics-end" aria-label="Custom end date">
+          <button class="btn btn-sm" onclick="loadAnalytics(true)">Apply Dates</button>
+          <button class="btn btn-sm" onclick="exportAnalyticsRange('csv')">Export Range CSV</button>
+        </div>
+
         <div class="week-stat-grid">
-          <div class="week-stat"><div class="week-stat-val" id="w-total">—</div><div class="week-stat-label">Total this week</div></div>
-          <div class="week-stat"><div class="week-stat-val" id="w-avg" style="color:var(--warn)">—</div><div class="week-stat-label">Daily average</div></div>
-          <div class="week-stat"><div class="week-stat-val" id="w-topapp" style="color:var(--accent)">—</div><div class="week-stat-label">Most used app</div></div>
+          <div class="week-stat reveal" style="--stagger:0"><div class="week-stat-val" id="w-total">—</div><div class="week-stat-label" id="w-compare">Total screen time</div></div>
+          <div class="week-stat reveal" style="--stagger:1"><div class="week-stat-val" id="w-avg" style="color:var(--warn)">—</div><div class="week-stat-label">Average per tracked day</div></div>
+          <div class="week-stat reveal" style="--stagger:2"><div class="week-stat-val" id="w-streak" style="color:var(--accent)">—</div><div class="week-stat-label">Current goal streak</div></div>
         </div>
-        <div class="card" style="margin-bottom:16px">
-          <div class="card-header"><span class="card-title">Daily Screen Time</span><span class="card-badge">This week</span></div>
-          <div class="chart-wrap"><canvas id="weekChart"></canvas></div>
+
+        <div class="card reveal" style="--stagger:3">
+          <div class="card-header"><span class="card-title">Daily Trend</span><span class="card-badge" id="trend-badge">7 days</span></div>
+          <div class="chart-wrap"><canvas id="dayChart" role="img" aria-label="Daily screen time trend"></canvas></div>
         </div>
+
+        <div class="grid2">
+          <div class="card reveal" style="--stagger:4">
+            <div class="card-header"><span class="card-title">Categories</span><span class="card-badge">Selected range</span></div>
+            <div id="cat-list"></div>
+          </div>
+          <div class="card reveal" style="--stagger:5">
+            <div class="card-header"><span class="card-title">Top Apps</span><span class="card-badge" id="apps-range-badge">7 days</span></div>
+            <div id="week-app-list"></div>
+          </div>
+        </div>
+
+        <div class="card reveal" style="--stagger:6">
+          <div class="card-header"><span class="card-title">Insights</span><span class="card-badge">Selected range</span></div>
+          <div id="insights-list"><div class="empty-state">Loading…</div></div>
+        </div>
+
+        <div class="card reveal" style="--stagger:7">
+          <div class="card-header"><span class="card-title">Actual Hourly Heatmap</span><span class="card-badge" id="heatmap-range-badge">Latest 14 days in range</span></div>
+          <div class="heatmap-container" id="heatmap-grid"><div class="empty-state">Loading…</div></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">Category settings</span><span class="card-badge">Local only</span></div>
+          <p class="alert-time">Category budgets show today's usage. App categories set individually take priority over matching rules. Longer matching rules take priority.</p>
+          <form class="controls-bar" onsubmit="event.preventDefault(); saveCategoryLimit()">
+            <input class="input" id="category-limit-name" placeholder="Category name" aria-label="Category budget name" maxlength="40" required>
+            <input class="input input-mono" id="category-limit-mins" type="number" min="1" max="1440" value="60" aria-label="Daily category budget in minutes" required>
+            <button class="btn btn-accent btn-sm" type="submit">Save budget</button>
+          </form>
+          <div id="category-limits-list"></div>
+          <form class="controls-bar" style="margin-top:16px" onsubmit="event.preventDefault(); saveCategoryRule()">
+            <input class="input" id="category-rule-pattern" placeholder="App name contains" aria-label="App name pattern" maxlength="120" required>
+            <input class="input" id="category-rule-name" placeholder="Category name" aria-label="Rule category" maxlength="40" required>
+            <button class="btn btn-accent btn-sm" type="submit">Save rule</button>
+          </form>
+          <div id="category-rules-list"></div>
+        </div>
+      </section>
+
+      <!-- FOCUS MODE -->
+      <section class="section" id="sec-focus" aria-label="Focus Mode">
         <div class="grid2">
           <div class="card">
-            <div class="card-header"><span class="card-title">App Totals</span><span class="card-badge">7 days</span></div>
-            <div id="week-app-list"><div class="loading-row"><div class="spinner"></div></div></div>
+            <div class="card-header"><span class="card-title">Focus Timer</span><span class="card-badge" id="focus-state-badge">Ready</span></div>
+            <div class="controls-bar" style="justify-content:center">
+              <button class="btn btn-sm" onclick="selectFocusPreset('pomodoro', 25)">Pomodoro 25m</button>
+              <button class="btn btn-sm" onclick="selectFocusPreset('deep_work', 50)">Deep Work 50m</button>
+              <button class="btn btn-sm" onclick="selectFocusPreset('short_break', 5)">Short Break 5m</button>
+              <button class="btn btn-sm" onclick="selectFocusPreset('long_break', 15)">Long Break 15m</button>
+            </div>
+            <div class="controls-bar" style="justify-content:center">
+              <label for="focus-custom-mins">Custom minutes</label>
+              <input class="input" id="focus-custom-mins" type="number" min="1" max="240" step="1" value="45" style="width:80px">
+              <button class="btn btn-sm" onclick="setCustomFocusDuration()">Set duration</button>
+            </div>
+            <div class="controls-bar" style="justify-content:center">
+              <input class="input" id="focus-label" placeholder="Optional label (e.g. Study, Coding)" style="width:240px" maxlength="80">
+            </div>
+            <div class="focus-ring-wrap" id="focus-ring-wrap">
+              <canvas class="confetti-layer" id="focus-confetti" width="220" height="220" aria-hidden="true"></canvas>
+              <svg class="focus-ring-svg" viewBox="0 0 220 220" aria-hidden="true">
+                <circle class="focus-ring-track" cx="110" cy="110" r="96"></circle>
+                <circle class="focus-ring-progress" id="focus-ring-progress" cx="110" cy="110" r="96" stroke-dasharray="603.19" stroke-dashoffset="0"></circle>
+              </svg>
+              <div class="focus-ring-center">
+                <div class="timer-display" id="timer-display">25:00</div>
+                <div class="focus-ring-sub" id="focus-ring-sub">Ready</div>
+              </div>
+            </div>
+            <div class="timer-controls">
+              <button class="btn btn-accent" id="timer-start-btn" onclick="startTimer()">Start</button>
+              <button class="btn" id="timer-pause-btn" onclick="pauseTimer()" disabled>Pause</button>
+              <button class="btn btn-danger" id="timer-stop-btn" onclick="stopTimer(false)" disabled>End</button>
+            </div>
+            <div style="text-align:center;margin-top:12px">
+              <label style="font-size:11px;font-family:var(--mono);color:var(--text2);cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+                <input type="checkbox" id="focus-chime-toggle"> Play gentle completion chime
+              </label>
+            </div>
           </div>
+
           <div class="card">
-            <div class="card-header"><span class="card-title">Day Comparison</span><span class="card-badge">By day</span></div>
-            <div class="chart-wrap-sm"><canvas id="dayChart"></canvas></div>
+            <div class="card-header"><span class="card-title">Recent Focus Sessions</span><span class="card-badge" id="focus-today-badge">0m today</span></div>
+            <div id="focus-history"><div class="empty-state">No sessions yet</div></div>
           </div>
         </div>
-      </div>
+
+        <div class="grid2">
+          <div class="card">
+            <div class="card-header"><span class="card-title">Break Reminders</span><span class="card-badge">Active time only</span></div>
+            <div class="kv-row">
+              <label for="br-enabled" class="kv-key">Enable break reminders</label>
+              <input type="checkbox" id="br-enabled" checked>
+            </div>
+            <div class="kv-row">
+              <label for="br-eye" class="kv-key">Eye rest interval (min, 0 = off)</label>
+              <input class="input input-mono" id="br-eye" type="number" min="0" max="240" value="20" style="width:76px">
+            </div>
+            <div class="kv-row">
+              <label for="br-stretch" class="kv-key">Stretch interval (min, 0 = off)</label>
+              <input class="input input-mono" id="br-stretch" type="number" min="0" max="240" value="45" style="width:76px">
+            </div>
+            <div class="kv-row">
+              <label for="br-hydrate" class="kv-key">Hydration interval (min, 0 = off)</label>
+              <input class="input input-mono" id="br-hydrate" type="number" min="0" max="240" value="60" style="width:76px">
+            </div>
+            <div class="kv-row">
+              <label for="focus-distractors" class="kv-key">Focus distraction apps</label>
+              <input class="input" id="focus-distractors" placeholder="e.g. discord, spotify" style="width:180px">
+            </div>
+            <p class="alert-time">During work sessions, listed apps trigger gentle reminders. Protected apps are always exempt.</p>
+            <div style="margin-top:12px"><button class="btn btn-accent btn-sm" onclick="saveBreakSettings()">Save Focus &amp; Break Settings</button></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><span class="card-title">Schedules &amp; Quiet Hours</span><span class="card-badge">Auto-active</span></div>
+            <div class="controls-bar">
+              <input class="input" id="sched-name" placeholder="Name (e.g. Weekend Chrome)" style="flex:1;min-width:130px">
+              <select class="select" id="sched-type" aria-label="Schedule type" onchange="updateScheduleFields()">
+                <option value="work_focus">Work focus</option>
+                <option value="break">Break</option>
+                <option value="wind_down">Wind-down</option>
+                <option value="weekday_limit">Weekday limit</option>
+                <option value="weekend_limit">Weekend limit</option>
+              </select>
+            </div>
+            <div class="controls-bar">
+              <input class="input input-mono" id="sched-start" type="time" value="09:00" aria-label="Schedule start time">
+              <input class="input input-mono" id="sched-end" type="time" value="12:00" aria-label="Schedule end time">
+              <input class="input input-mono" id="sched-days" value="mon,tue,wed,thu,fri" style="width:140px" aria-label="Days of week">
+              <button class="btn btn-accent btn-sm" onclick="addSchedule()">Add</button>
+            </div>
+            <div class="controls-bar" id="sched-limit-fields" hidden>
+              <input class="input" id="sched-app" placeholder="App process name" aria-label="Scheduled app name">
+              <input class="input input-mono" id="sched-limit" type="number" min="0" max="1440" value="60" aria-label="Scheduled daily limit in minutes">
+            </div>
+            <p class="alert-time">Focus and break schedules send reminders. Limit schedules override the app's daily limit during the selected window. Overnight windows use the start day.</p>
+            <div id="schedules-list"><div class="empty-state">Loading…</div></div>
+          </div>
+        </div>
+      </section>
 
       <!-- LIMITS -->
-      <div class="section" id="sec-limits">
-        <div class="card">
-            <div class="card-header"><span class="card-title">App Time Limits</span><span class="card-badge">warns at 80% / blocks at 100%</span></div>
-          <div id="limits-list"><div class="loading-row"><div class="spinner"></div></div></div>
-          <div style="display:flex;gap:10px;margin-top:20px">
-            <button class="btn btn-accent" onclick="saveLimits()">✓ Save All Limits</button>
-            <button class="btn" onclick="loadLimits()">↺ Reload</button>
+      <section class="section" id="sec-limits" aria-label="App time limits">
+        <div class="card reveal" style="--stagger:0">
+          <div class="card-header">
+            <span class="card-title">App Limits &amp; Safe Enforcement</span>
+            <span class="card-badge">Default: Notify only</span>
+          </div>
+
+          <div class="unsaved-bar" id="unsaved-bar">
+            <span>You have unsaved limit changes.</span>
+            <button class="btn btn-accent btn-sm" onclick="saveLimits()">Save Now</button>
+          </div>
+
+          <div class="controls-bar">
+            <input class="input" id="limit-search" placeholder="Search apps…" oninput="renderLimits()" style="min-width:170px">
+            <select class="select" id="limit-sort" onchange="renderLimits()">
+              <option value="usage">Sort: Usage</option>
+              <option value="name">Sort: Name</option>
+            </select>
+            <select class="select" id="limit-cat-filter" onchange="renderLimits()">
+              <option value="">All categories</option>
+            </select>
+          </div>
+
+          <div class="controls-bar" style="padding:10px;background:var(--bg3);border-radius:10px">
+            <input class="input" id="new-app-name" placeholder="Add app before tracked (e.g. discord)" maxlength="120">
+            <input class="input input-mono" id="new-app-mins" type="number" min="0" max="1440" value="60" style="width:82px" aria-label="Limit minutes">
+            <select class="select" id="new-app-mode" aria-label="Enforcement mode">
+              <option value="notify">Notify only</option>
+              <option value="gentle_reminder">Gentle reminder</option>
+              <option value="snooze">Snooze prompt</option>
+              <option value="focus_restriction">Focus restriction</option>
+              <option value="graceful_close">Graceful close (opt-in)</option>
+            </select>
+            <button class="btn btn-accent btn-sm" onclick="addNewLimit()">Add Limit</button>
+          </div>
+
+          <div id="limits-list"><div class="empty-state">Loading…</div></div>
+
+          <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
+            <button class="btn btn-accent" onclick="saveLimits()">Save All Limits</button>
+            <button class="btn" onclick="loadLimits()">Reload</button>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- HEATMAP -->
-      <div class="section" id="sec-heatmap">
-        <div class="metrics-row" style="grid-template-columns:repeat(3,1fr)">
-          <div class="metric-card" style="--card-accent:var(--accent2)"><div class="metric-label">Peak hour</div><div class="metric-value" id="hm-peak" style="font-size:22px">—</div><div class="metric-change neutral">most active</div></div>
-          <div class="metric-card" style="--card-accent:var(--accent)"><div class="metric-label">Quietest day</div><div class="metric-value" id="hm-quiet" style="font-size:22px">—</div><div class="metric-change down">least usage</div></div>
-          <div class="metric-card" style="--card-accent:var(--purple)"><div class="metric-label">Days tracked</div><div class="metric-value" id="hm-days" style="font-size:22px">—</div><div class="metric-change neutral">with data</div></div>
-        </div>
-        <div class="card">
-          <div class="card-header"><span class="card-title">Usage Heatmap</span><span class="card-badge">last 7 days · by hour</span></div>
-          <div class="heatmap-container"><div id="heatmap-grid"><div class="loading-row"><div class="spinner"></div></div></div></div>
-          <div style="display:flex;align-items:center;gap:6px;margin-top:14px;font-size:10px;color:var(--text3);font-family:var(--mono)">
-            <span>Low</span>
-            <div id="hm-legend-scale" style="display:flex;gap:3px"></div>
-            <span>High</span>
+      <!-- SETTINGS & PRIVACY -->
+      <section class="section" id="sec-settings" aria-label="Privacy and Settings">
+        <div class="grid2">
+          <div class="card reveal" style="--stagger:0">
+            <div class="card-header"><span class="card-title">Tracking &amp; Goals</span><span class="card-badge">Local only</span></div>
+            <div class="kv-row">
+              <label for="goal-screen" class="kv-key">Daily screen-time goal (min)</label>
+              <input class="input input-mono" id="goal-screen" type="number" min="0" max="1440" style="width:90px">
+            </div>
+            <div class="kv-row">
+              <label for="goal-focus" class="kv-key">Daily focus goal (min)</label>
+              <input class="input input-mono" id="goal-focus" type="number" min="0" max="1440" style="width:90px">
+            </div>
+            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-accent btn-sm" onclick="saveGoals()">Save Goals</button>
+              <button class="btn btn-sm" onclick="showSection('diagnostics')">View Diagnostics →</button>
+              <button class="btn btn-sm" onclick="toggleTheme()">Toggle appearance</button>
+              <button class="btn btn-sm" onclick="openSetup()">Review setup</button>
+            </div>
+            <div class="card-header" style="margin-top:20px"><span class="card-title">Windows startup</span></div>
+            <div id="startup-setting" hidden>
+              <label class="kv-row" for="startup-enabled">
+                <span><span class="kv-key">Start when I sign in</span><br><span class="alert-time">For this Windows account only.</span></span>
+                <input type="checkbox" id="startup-enabled" onchange="saveStartupPreference()">
+              </label>
+              <div id="startup-status" class="alert-time" aria-live="polite"></div>
+            </div>
+            <div id="startup-unavailable" class="alert-time">Login startup controls are available in the Windows desktop app.</div>
+
+            <div class="card-header" style="margin-top:20px"><span class="card-title">Pause Tracking</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-sm" onclick="pauseTracking(15)">Pause 15m</button>
+              <button class="btn btn-sm" onclick="pauseTracking(60)">Pause 1h</button>
+              <button class="btn btn-sm" onclick="pauseTrackingTomorrow()">Until Tomorrow</button>
+              <button class="btn btn-accent btn-sm" onclick="resumeTracking()">Resume</button>
+            </div>
+
+            <div class="card-header" style="margin-top:20px"><span class="card-title">Excluded Apps (comma-separated)</span></div>
+            <div style="display:flex;gap:8px">
+              <input class="input" id="excluded-input" placeholder="e.g. keepass, 1password" style="flex:1">
+              <button class="btn btn-sm" onclick="saveExclusions()">Save</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><span class="card-title">Privacy Center</span><span class="card-badge">Local device storage</span></div>
+            <div id="privacy-summary"><div class="empty-state">Loading…</div></div>
+
+            <div class="card-header" style="margin-top:18px"><span class="card-title">Data Controls</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+              <button class="btn btn-sm" onclick="createBackup()">Create DB Backup</button>
+              <button class="btn btn-sm" onclick="exportData('csv')">Export Today CSV</button>
+              <button class="btn btn-sm" onclick="exportData('json')">Export Today JSON</button>
+            </div>
+            <p class="alert-time">Backups contain your full database. Store downloaded copies securely. Deleting history leaves existing backups unchanged.</p>
+            <div id="backup-list"><div class="empty-state">Loading backups…</div></div>
+            <div class="card-header" style="margin-top:18px"><span class="card-title">App updates</span></div>
+            <div class="controls-bar">
+              <button class="btn btn-sm" id="update-check-btn" onclick="checkForUpdates()">Check for updates</button>
+              <button class="btn btn-accent btn-sm" id="update-install-btn" onclick="installUpdate()" hidden>Install update</button>
+            </div>
+            <div id="update-status" class="alert-time" aria-live="polite">Checks GitHub Releases when requested.</div>
+            <p class="alert-time">To restore, stop Digital Wellbeing and run the offline restore command described in the project README.</p>
+            <div class="controls-bar">
+              <input class="input input-mono" type="date" id="del-start" aria-label="Delete start date">
+              <input class="input input-mono" type="date" id="del-end" aria-label="Delete end date">
+              <button class="btn btn-warn btn-sm" onclick="deleteRange()">Delete Range</button>
+            </div>
+            <p class="alert-time">Date deletion removes usage, alerts, events, and focus sessions started on those local dates. Settings are retained.</p>
+            <button class="btn btn-danger btn-sm" onclick="deleteAllHistory()">Delete All History…</button>
           </div>
         </div>
-      </div>
+      </section>
 
+      <!-- DIAGNOSTICS -->
+      <section class="section" id="sec-diagnostics" aria-label="Health diagnostics">
+        <div class="card reveal" style="--stagger:0">
+          <div class="card-header"><span class="card-title">System Health &amp; Diagnostics</span><span class="card-badge" id="diag-version">—</span></div>
+          <div id="diag-body"></div>
+          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-sm" onclick="loadDiagnostics()">Re-check Health</button>
+            <button class="btn btn-accent btn-sm" onclick="downloadDiagnostics()">Download Redacted Bundle</button>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 </div>
-<div class="toast" id="toast"></div>
+
+<nav class="mobile-nav" aria-label="Mobile navigation">
+  <button class="active" data-sec="overview" onclick="showSection('overview')">Today</button>
+  <button data-sec="analytics" onclick="showSection('analytics')">Stats</button>
+  <button data-sec="focus" onclick="showSection('focus')">Focus</button>
+  <button data-sec="limits" onclick="showSection('limits')">Limits</button>
+  <button data-sec="settings" onclick="showSection('settings')">Settings</button>
+  <button data-sec="diagnostics" onclick="showSection('diagnostics')">Health</button>
+</nav>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- APP DRILL-DOWN MODAL -->
+<div class="modal-backdrop" id="app-modal" role="dialog" aria-modal="true" aria-labelledby="app-modal-title" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="app-modal-title">App Details</h2>
+      <button class="btn btn-sm" onclick="closeModal('app-modal')">Close</button>
+    </div>
+    <div id="app-modal-body"></div>
+  </div>
+</div>
+
+<!-- FIRST-RUN ONBOARDING MODAL -->
+<div class="modal-backdrop" id="onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="onboard-title" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="onboard-title">Welcome to Digital Wellbeing</h2>
+    </div>
+    <p style="font-size:13px;color:var(--text2);margin-bottom:14px">
+      The tracker records the foreground app name and time spent in it on this device. It does not record keystrokes, screenshots, or browsing history. You can pause tracking or exclude apps in Settings.
+    </p>
+    <div class="kv-row">
+      <label for="ob-goal" class="kv-key">Daily screen-time goal (min)</label>
+      <input class="input input-mono" id="ob-goal" type="number" min="0" max="1440" step="1" required value="300" style="width:90px">
+    </div>
+    <div class="kv-row">
+      <label for="ob-focus" class="kv-key">Daily focus goal (min)</label>
+      <input class="input input-mono" id="ob-focus" type="number" min="0" max="1440" step="1" required value="120" style="width:90px">
+    </div>
+    <div class="kv-row">
+      <label for="ob-theme" class="kv-key">Appearance</label>
+      <select class="select" id="ob-theme">
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+      </select>
+    </div>
+    <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn" onclick="completeOnboarding(true)">Skip</button>
+      <button class="btn btn-accent" onclick="completeOnboarding(false)">Save &amp; Start</button>
+    </div>
+  </div>
+</div>
+
+<!-- COMMAND PALETTE (Ctrl+K) -->
+<div class="modal-backdrop" id="cmdk-modal" role="dialog" aria-modal="true" aria-label="Command palette" hidden>
+  <div class="modal cmdk-modal">
+    <div class="cmdk-input-wrap">
+      <span aria-hidden="true" style="color:var(--accent);font-family:var(--mono)">⌘</span>
+      <input class="cmdk-input" id="cmdk-input" aria-label="Search commands and apps" placeholder="Type a command or search apps…" autocomplete="off">
+      <span class="cmdk-kbd">ESC</span>
+    </div>
+    <div class="cmdk-list" id="cmdk-list"></div>
+  </div>
+</div>
+
+<!-- QUIZ GATE MODAL (Current Affairs Online / BODMAS Offline) -->
+<div class="modal-backdrop" id="quiz-modal" role="dialog" aria-modal="true" aria-labelledby="quiz-modal-title" hidden>
+  <div class="modal quiz-modal">
+    <div class="modal-header">
+      <div>
+        <h2 id="quiz-modal-title">Extend App Limit</h2>
+        <div id="quiz-subtitle" style="font-size:12px;color:var(--text2);margin-top:2px"></div>
+      </div>
+      <button class="btn btn-sm" onclick="closeModal('quiz-modal')">Close</button>
+    </div>
+    <div id="quiz-modal-body"></div>
+  </div>
+</div>
+
+<!-- SHARED HEATMAP TOOLTIP -->
+<div class="hm-tooltip" id="hm-tooltip" role="tooltip"></div>
 
 <script>
-const API = 'http://localhost:5000/api';
-
-// ── Palette for app colours (assigned dynamically) ───────────────────────────
-const PALETTE = ['#5bc4f5','#7ee8a2','#f08abf','#b09ef8','#f5a623','#f06060','#8a8982','#5DCAA5','#EF9F27','#D4537E'];
-const appColor = {};
+const API = '/api';
+const PALETTE = ['#5bc4f5','#7ee8a2','#f08abf','#b09ef8','#f5a623','#f06060','#38bdf8','#34d399','#fb923c','#a78bfa'];
+const appColors = {};
 let colorIdx = 0;
+let sessionToken = null;
+let limitApps = [];
+let todayUsageCache = [];
+let hasUnsavedLimits = false;
+let currentHealth = { tracking: 'unavailable', paused: false };
+let ringChart = null, hourlyChart = null, dayChart = null;
+let lastHourlyCache = [], lastTodayAppsCache = [], lastDailyTotalsCache = [];
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function getColor(name) {
-  if (!appColor[name]) appColor[name] = PALETTE[colorIdx++ % PALETTE.length];
-  return appColor[name];
-}
-function hexBg(hex, a=0.15) {
-  const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
-  return `rgba(${r},${g},${b},${a})`;
+  const key = String(name || 'unknown').toLowerCase();
+  if (!appColors[key]) appColors[key] = PALETTE[colorIdx++ % PALETTE.length];
+  return appColors[key];
 }
 
-// ── Format helpers ────────────────────────────────────────────────────────────
 function fmt(mins) {
-  if (mins < 1) return '0m';
-  if (mins < 60) return Math.round(mins) + 'm';
-  return Math.floor(mins/60) + 'h ' + String(Math.round(mins%60)).padStart(2,'0') + 'm';
-}
-function fmtSecs(secs) { return fmt(secs/60); }
-function abbr(name) { return name.slice(0,2).toUpperCase(); }
-function fmtHour(h) { return h === 12 ? '12pm' : h < 12 ? h+'am' : (h-12)+'pm'; }
-function today() { return new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}); }
-
-// ── Charts ────────────────────────────────────────────────────────────────────
-let ringChart, hourlyChart, weekChart, dayChart;
-const CHART_OPTS = {
-  tooltip: { backgroundColor:'#1c1c21', titleColor:'#f0efe8', bodyColor:'#8a8982', borderColor:'rgba(255,255,255,.1)', borderWidth:1 },
-  grid: 'rgba(255,255,255,.04)',
-  tick: '#4a4948',
-};
-
-// ── Empty state helper ────────────────────────────────────────────────────────
-function emptyState(msg, sub='tracker.py must be running') {
-  return `<div class="empty-state">
-    <div class="icon">◎</div>
-    <div class="msg">${msg}</div>
-    <div class="sub">${sub}</div>
-  </div>`;
+  const m = Number(mins) || 0;
+  if (m < 1) return '0m';
+  if (m < 60) return Math.round(m) + 'm';
+  return Math.floor(m / 60) + 'h ' + String(Math.round(m % 60)).padStart(2, '0') + 'm';
 }
 
-// ── Fetch wrapper ─────────────────────────────────────────────────────────────
-async function apiFetch(path) {
-  const res = await fetch(API + path);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+function abbr(name) { return String(name || '?').slice(0, 2).toUpperCase(); }
+function fmtHour(h) { return h === 0 ? '12am' : h === 12 ? '12pm' : h < 12 ? h + 'am' : (h - 12) + 'pm'; }
+
+const prefersReducedMotion = () =>
+  Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+function toast(msg, isError = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.toggle('error', isError);
+  // Restart auto-dismiss progress bar animation cleanly
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+}
+document.getElementById('toast').addEventListener('click', (e) => {
+  e.currentTarget.classList.remove('show');
+  clearTimeout(window._toastTimer);
+});
+
+function skeletonRows(count = 3) {
+  return Array.from({ length: count }, () =>
+    '<div class="skeleton-row"><div class="skeleton skeleton-avatar"></div><div class="skeleton-col"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line full"></div></div></div>'
+  ).join('');
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// TODAY
-// ══════════════════════════════════════════════════════════════════════════════
+function animateMetric(el, targetNum, formatter) {
+  if (!el) return;
+  const prev = Number(el.dataset.numVal);
+  const startVal = Number.isFinite(prev) ? prev : 0;
+  el.dataset.numVal = String(targetNum);
+  if (prefersReducedMotion() || startVal === targetNum) {
+    el.textContent = formatter(targetNum);
+    return;
+  }
+  const start = performance.now();
+  const dur = 440;
+  if (el.__animId) cancelAnimationFrame(el.__animId);
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / dur);
+    const eased = 1 - Math.pow(1 - t, 3);
+    el.textContent = formatter(startVal + (targetNum - startVal) * eased);
+    if (t < 1) el.__animId = requestAnimationFrame(step);
+    else el.__animId = 0;
+  };
+  el.__animId = requestAnimationFrame(step);
+}
 
-async function loadToday() {
+function updateNavIndicator() {
+  const nav = document.getElementById('sidebar-nav');
+  const ind = document.getElementById('nav-indicator');
+  if (!nav || !ind) return;
+  const activeBtn = nav.querySelector('.nav-item.active');
+  if (!activeBtn) { ind.style.opacity = '0'; return; }
+  ind.style.opacity = '1';
+  ind.style.height = activeBtn.offsetHeight + 'px';
+  ind.style.transform = `translateY(${activeBtn.offsetTop}px)`;
+}
+
+// Subtle cursor-tracking spotlight sheen on cards
+if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+  document.addEventListener('pointermove', (evt) => {
+    if (prefersReducedMotion()) return;
+    const card = evt.target && evt.target.closest ? evt.target.closest('.metric-card, .card') : null;
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    card.style.setProperty('--mx', (evt.clientX - rect.left) + 'px');
+    card.style.setProperty('--my', (evt.clientY - rect.top) + 'px');
+  }, { passive: true });
+}
+
+async function ensureToken() {
+  if (sessionToken) return sessionToken;
+  const res = await fetch(API + '/session', { credentials: 'same-origin' });
+  if (!res.ok) throw new Error('Session bootstrap failed');
+  const data = await res.json();
+  sessionToken = data.token;
+  return sessionToken;
+}
+
+async function apiFetch(path, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  const headers = Object.assign({}, options.headers || {});
+  if (method !== 'GET' && method !== 'HEAD') {
+    const tok = await ensureToken();
+    headers['X-Wellbeing-Token'] = tok;
+    if (options.body && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json';
+    }
+  }
+  const res = await fetch(API + path, Object.assign({}, options, { headers, credentials: 'same-origin' }));
+  let data = null;
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    data = await res.json();
+  }
+  if (!res.ok) {
+    const err = new Error((data && data.error) || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+// ── Theme ─────────────────────────────────────────────────────────────────────
+function applyTheme(theme) {
+  const next = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  const btn = document.getElementById('theme-btn');
+  if (btn) btn.textContent = next === 'light' ? '☾ Dark' : '☀ Light';
+  try { localStorage.setItem('wellbeing_theme', next); } catch {}
+}
+async function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.classList.add('theme-transitioning');
+  applyTheme(next);
+  setTimeout(() => document.documentElement.classList.remove('theme-transitioning'), 280);
+  // Redraw active canvas charts so axis/grid colors match immediately
+  if (lastHourlyCache.length && activeSection === 'overview') renderHourly(lastHourlyCache);
+  if (lastTodayAppsCache.length && activeSection === 'overview') renderRing(lastTodayAppsCache);
+  if (lastDailyTotalsCache.length && activeSection === 'analytics' && window.LocalCharts) {
+    const dc = document.getElementById('dayChart');
+    if (dc) {
+      dc.dataset.responsive = '1';
+      window.LocalCharts.drawLine(dc, lastDailyTotalsCache.map(d => d.date), lastDailyTotalsCache.map(d => Math.round(d.total_minutes)), next === 'light' ? '#0f9f5f' : '#7ee8a2', next === 'light' ? 'rgba(15,159,95,.14)' : 'rgba(126,232,162,.14)');
+    }
+  }
+  try { await apiFetch('/settings', { method: 'POST', body: JSON.stringify({ theme: next }) }); } catch {}
+}
+try {
+  const savedTheme = localStorage.getItem('wellbeing_theme');
+  if (savedTheme) applyTheme(savedTheme);
+} catch {}
+
+let insightsCache = [];
+let insightIdx = 0;
+
+function showOfflineBanner(isFileProtocol) {
+  const el = document.getElementById('offline-banner');
+  if (!el) return;
+  el.classList.add('show');
+  if (isFileProtocol) {
+    el.innerHTML = `<span>Opened directly as a local file. Start the service and open <code>http://127.0.0.1:5000</code> for live data.</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" onclick="copyStartCmd()">Copy Command</button>
+        <a class="btn btn-accent btn-sm" href="http://127.0.0.1:5000" style="text-decoration:none">Open Live App →</a>
+      </div>`;
+  } else {
+    el.innerHTML = `<span>Local API is offline. Run <code>python api.py</code> or <code>python wellbeing_service.py start</code>.</span>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-sm" onclick="copyStartCmd()">Copy Command</button>
+        <button class="btn btn-accent btn-sm" onclick="refreshAll()">Retry</button>
+      </div>`;
+  }
+}
+
+function hideOfflineBanner() {
+  const el = document.getElementById('offline-banner');
+  if (el) el.classList.remove('show');
+}
+
+async function copyStartCmd() {
+  try { await navigator.clipboard.writeText('python wellbeing_service.py start'); toast('Copied start command'); }
+  catch { toast('Run: python wellbeing_service.py start'); }
+}
+
+function toggleExportMenu(evt) {
+  evt.stopPropagation();
+  const dd = document.getElementById('export-dropdown');
+  const open = dd.classList.toggle('open');
+  dd.querySelector('button').setAttribute('aria-expanded', String(open));
+}
+function closeExportMenu() {
+  const dd = document.getElementById('export-dropdown');
+  if (dd) { dd.classList.remove('open'); dd.querySelector('button').setAttribute('aria-expanded', 'false'); }
+}
+document.addEventListener('click', (evt) => {
+  if (!evt.target.closest || !evt.target.closest('#export-dropdown')) closeExportMenu();
+});
+
+function jumpToAlerts() {
+  const card = document.getElementById('alerts-card');
+  if (!card) return;
+  card.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  card.classList.remove('card-highlight');
+  void card.offsetWidth;
+  card.classList.add('card-highlight');
+}
+
+function renderInsightBanner() {
+  const el = document.getElementById('overview-insight');
+  if (!el) return;
+  if (!insightsCache.length) {
+    el.textContent = 'Keep tracking to unlock insights.';
+    return;
+  }
+  const msg = insightsCache[insightIdx % insightsCache.length];
+  const counter = insightsCache.length > 1 ? `<span class="card-badge">${(insightIdx % insightsCache.length) + 1}/${insightsCache.length}</span>` : '';
+  el.innerHTML = `<span>${esc(msg)}</span>${counter}`;
+}
+
+function cycleInsight() {
+  if (insightsCache.length <= 1) return;
+  insightIdx = (insightIdx + 1) % insightsCache.length;
+  renderInsightBanner();
+}
+
+// ── Health / Status Pill ──────────────────────────────────────────────────────
+async function updateHealth() {
+  if (window.location.protocol === 'file:') {
+    showOfflineBanner(true);
+    const pill = document.getElementById('status-pill');
+    const text = document.getElementById('status-text');
+    pill.className = 'status-pill unavailable';
+    text.textContent = 'API offline';
+    document.getElementById('section-date').textContent = 'Preview mode · open http://127.0.0.1:5000';
+    return;
+  }
+  const pill = document.getElementById('status-pill');
+  const text = document.getElementById('status-text');
+  const pauseBtn = document.getElementById('pause-toggle-btn');
   try {
-    const [apps, stats, alerts] = await Promise.all([
+    const h = await apiFetch('/health');
+    hideOfflineBanner();
+    currentHealth = h;
+    pill.className = 'status-pill';
+    if (h.tracking === 'active') {
+      pill.classList.add('active');
+      text.textContent = 'Tracking active';
+    } else if (h.tracking === 'paused') {
+      pill.classList.add('paused');
+      text.textContent = 'Tracking paused';
+    } else if (h.tracking === 'idle' || h.tracking === 'locked') {
+      pill.classList.add('paused');
+      text.textContent = 'User ' + h.tracking;
+    } else if (h.tracking === 'reconnecting') {
+      pill.classList.add('reconnecting');
+      text.textContent = 'Reconnecting…';
+    } else {
+      pill.classList.add('unavailable');
+      text.textContent = 'Tracker offline';
+    }
+    pauseBtn.textContent = h.paused ? 'Resume' : 'Pause 15m';
+  } catch {
+    showOfflineBanner(false);
+    pill.className = 'status-pill unavailable';
+    text.textContent = 'API offline';
+  }
+}
+
+// ── Overview ──────────────────────────────────────────────────────────────────
+async function loadOverview() {
+  try {
+    const [apps, stats, alerts, hourly, analytics] = await Promise.all([
       apiFetch('/today'),
       apiFetch('/stats'),
       apiFetch('/alerts'),
+      apiFetch('/hourly'),
+      apiFetch('/analytics?days=7'),
     ]);
+    todayUsageCache = apps;
 
-    // Metric cards
-    document.getElementById('m-total').textContent     = stats.today.formatted || '0m';
-    document.getElementById('m-appcount').textContent  = stats.today.apps_used;
-    document.getElementById('m-exceeded').textContent  = stats.today.limits_exceeded;
+    const goalMins = (stats.goals && stats.goals.daily_screen_time) || 0;
+    const usedMins = stats.today.total_seconds / 60;
+    const goalPct = goalMins > 0 ? Math.round((usedMins / goalMins) * 100) : 0;
+
+    animateMetric(document.getElementById('m-total'), usedMins, (v) => fmt(v));
+    document.getElementById('m-goal').textContent = goalMins > 0 ? `Goal: ${fmt(goalMins)} (${goalPct}%)` : 'No daily goal';
+    const goalFill = document.getElementById('m-goal-fill');
+    if (goalFill) {
+      goalFill.style.width = goalMins > 0 ? Math.min(100, goalPct) + '%' : '0%';
+      goalFill.classList.toggle('warn', goalPct >= 80 && goalPct < 100);
+      goalFill.classList.toggle('danger', goalPct >= 100);
+    }
+    animateMetric(document.getElementById('m-focus'), stats.today.focus_minutes || 0, (v) => fmt(v));
+    document.getElementById('m-streak').textContent = `Streak: ${stats.week.streak_days || 0} day(s)`;
+    animateMetric(document.getElementById('m-exceeded'), stats.today.limits_exceeded || 0, (v) => String(Math.round(v)));
     document.getElementById('m-exceeded-apps').textContent = stats.today.exceeded_apps.join(', ') || 'none';
-    document.getElementById('m-alerts').textContent    = stats.today.alerts_fired;
-    document.getElementById('status-text').textContent = 'Tracking active';
-    document.getElementById('section-date').textContent = today() + ' · just now';
+    animateMetric(document.getElementById('m-alerts'), stats.today.alerts_fired || 0, (v) => String(Math.round(v)));
+    document.getElementById('m-appcount').textContent = `${stats.today.apps_used} apps used`;
+    document.getElementById('section-date').textContent =
+      new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    insightsCache = (analytics.insights && analytics.insights.length) ? analytics.insights : ['Keep tracking to unlock insights.'];
+    renderInsightBanner();
 
+    lastTodayAppsCache = apps;
+    lastHourlyCache = hourly;
     renderTodayApps(apps);
-    renderRingChart(apps);
+    renderRing(apps);
     renderAlerts(alerts);
-    renderHourlyChart();
-  } catch(e) {
-    console.error('loadToday:', e);
-    document.getElementById('status-text').textContent = 'API offline';
-    document.getElementById('today-app-list').innerHTML = emptyState('No data yet — is tracker.py running?');
-    document.getElementById('ring-container').innerHTML = emptyState('No apps tracked yet');
-    document.getElementById('alerts-list').innerHTML    = emptyState('No alerts today', 'Set limits to get alerts');
+    renderHourly(hourly);
+  } catch (e) {
+    const offline = window.location.protocol === 'file:';
+    document.getElementById('today-app-list').innerHTML = offline
+      ? '<div class="empty-state">Start the local server to see live app usage.</div>'
+      : `<div class="empty-state">Unable to load data: ${esc(e.message)}</div>`;
+    document.getElementById('ring-container').innerHTML = '<div class="empty-state">—</div>';
+    document.getElementById('alerts-list').innerHTML = '<div class="empty-state">No connection</div>';
+    document.getElementById('overview-insight').textContent = offline
+      ? 'Open http://127.0.0.1:5000 after starting the backend.'
+      : 'Waiting for local service…';
   }
 }
 
 function renderTodayApps(apps) {
   const el = document.getElementById('today-app-list');
-  if (!apps.length) { el.innerHTML = emptyState('No apps tracked yet','Start tracker.py to begin'); return; }
-  const maxMins = apps[0].minutes;
-  el.innerHTML = apps.slice(0,8).map(a => {
+  if (!apps.length) {
+    el.innerHTML = '<div class="empty-state">No apps tracked yet today. Start tracker.py to begin.</div>';
+    return;
+  }
+  const maxSecs = Math.max(...apps.map(a => a.seconds), 1);
+  el.innerHTML = apps.slice(0, 8).map(a => {
     const color = getColor(a.app_name);
-    const over  = a.over_limit;
-    const bar   = over ? '#f06060' : color;
-    const pct   = a.limit_mins > 0 ? Math.min(100, a.pct) : Math.min(100, Math.round(a.minutes/maxMins*100));
-    const dot   = a.limit_mins > 0 ? (over ? '#f06060' : '#7ee8a2') : '#4a4948';
-    return `<div class="app-row">
-      <div class="app-avatar" style="background:${hexBg(color)};color:${color}">${abbr(a.app_name)}</div>
+    const pct = (a.enabled && a.limit_mins > 0) ? Math.min(100, a.pct) : Math.min(100, Math.round((a.seconds / maxSecs) * 100));
+    const barColor = a.over_limit ? 'var(--danger)' : color;
+    const limText = (a.enabled && a.limit_mins > 0) ? `lim ${fmt(a.limit_mins)}` : 'no limit';
+    return `<div class="app-row clickable" role="button" tabindex="0" data-app="${esc(a.raw_name || a.app_name)}" onclick="openAppDetail(this.dataset.app)" onkeydown="if(event.key==='Enter')this.click()">
+      <div class="app-avatar" style="background:${color}22;color:${color}">${esc(abbr(a.app_name))}</div>
       <div class="app-meta">
-        <div class="app-name">${a.app_name}</div>
-        <div class="app-bar-track"><div class="app-bar-fill" style="width:${pct}%;background:${bar}"></div></div>
+        <div class="app-name-line">
+          <span class="app-name">${esc(a.app_name)}</span>
+          <span class="cat-tag">${esc(a.category)}</span>
+        </div>
+        <div class="app-bar-track"><div class="app-bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
       </div>
       <div class="app-right">
-        <div class="app-time">${a.formatted}</div>
-        <div class="app-limit">${a.limit_mins > 0 ? 'lim '+fmt(a.limit_mins) : 'no limit'}</div>
+        <div class="app-time">${esc(a.formatted)}</div>
+        <div class="app-limit">${esc(limText)}</div>
+        ${a.over_limit ? `<button class="preset-btn selected" style="margin-top:4px" data-app="${esc(a.raw_name || a.app_name)}" onclick="event.stopPropagation();openQuizModal(this.dataset.app)">Extend</button>` : ''}
       </div>
-      <div class="app-status" style="background:${dot}"></div>
     </div>`;
   }).join('');
 }
 
-function renderRingChart(apps) {
+function renderRing(apps) {
   const el = document.getElementById('ring-container');
-  if (!apps.length) { el.innerHTML = emptyState('No data','waiting for tracker'); return; }
-  el.innerHTML = `<div class="ring-wrap"><div class="ring-canvas-wrap"><canvas id="ringChart" width="140" height="140"></canvas><div class="ring-center"><div class="ring-center-value" id="ring-val">—</div><div class="ring-center-label">total</div></div></div><div class="ring-legend" id="ring-legend"></div></div>`;
+  if (!apps.length) { el.innerHTML = '<div class="empty-state">No data yet</div>'; return; }
+  const top5 = apps.slice(0, 5);
+  const otherMins = apps.slice(5).reduce((s, a) => s + a.minutes, 0);
+  const labels = top5.map(a => a.app_name).concat(otherMins > 0 ? ['Other'] : []);
+  const values = top5.map(a => a.minutes).concat(otherMins > 0 ? [Math.round(otherMins * 10) / 10] : []);
+  const colors = labels.map((l, i) => i < top5.length ? getColor(l) : '#6b7280');
+  const total = values.reduce((s, v) => s + v, 0);
 
-  const top5   = apps.slice(0,5);
-  const others = apps.slice(5).reduce((s,a) => s+a.minutes, 0);
-  const labels = top5.map(a=>a.app_name).concat(others > 0 ? ['Other'] : []);
-  const data   = top5.map(a=>a.minutes).concat(others > 0 ? [others] : []);
-  const colors = labels.map((l,i) => i < top5.length ? getColor(l) : '#4a4948');
-  const totalMins = data.reduce((s,v)=>s+v,0);
+  el.innerHTML = `<div class="ring-wrap">
+    <div class="ring-canvas-wrap">
+      <canvas id="ringChart" width="140" height="140" role="img" aria-label="Screen time by application"></canvas>
+      <div class="ring-center"><div class="ring-center-value" id="ring-center-val">${esc(fmt(total))}</div><div class="ring-center-label" id="ring-center-lbl">total</div></div>
+    </div>
+    <div class="ring-legend" id="ring-legend">${labels.map((l, i) =>
+      `<div class="legend-item" data-idx="${i}"><div class="legend-dot" style="background:${colors[i]}"></div><span class="legend-name">${esc(l)}</span><span class="legend-val">${esc(fmt(values[i]))}</span></div>`
+    ).join('')}</div>
+  </div>`;
 
-  document.getElementById('ring-val').textContent = fmt(totalMins);
+  const syncCenterAndLegend = (idx) => {
+    const valEl = document.getElementById('ring-center-val');
+    const lblEl = document.getElementById('ring-center-lbl');
+    if (valEl && lblEl) {
+      if (idx >= 0 && idx < labels.length) {
+        valEl.textContent = fmt(values[idx]);
+        lblEl.textContent = labels[idx].slice(0, 12);
+      } else {
+        valEl.textContent = fmt(total);
+        lblEl.textContent = 'total';
+      }
+    }
+    el.querySelectorAll('.legend-item').forEach((item, i) => {
+      item.classList.toggle('is-active', idx === i);
+      item.classList.toggle('is-dimmed', idx !== -1 && idx !== i);
+    });
+  };
 
-  if (ringChart) ringChart.destroy();
-  ringChart = new Chart(document.getElementById('ringChart'), {
-    type:'doughnut',
-    data:{ labels, datasets:[{ data, backgroundColor:colors, borderWidth:0, hoverOffset:4 }] },
-    options:{ cutout:'72%', responsive:false, plugins:{ legend:{display:false}, tooltip:{ ...CHART_OPTS.tooltip, callbacks:{ label: c=>' '+c.label+': '+fmt(c.raw) } } } }
-  });
-  document.getElementById('ring-legend').innerHTML = labels.map((l,i)=>`
-    <div class="legend-item">
-      <div class="legend-dot" style="background:${colors[i]}"></div>
-      <span class="legend-name">${l}</span>
-      <span class="legend-val">${fmt(data[i])}</span>
-    </div>`).join('');
+  const canvas = document.getElementById('ringChart');
+  if (window.LocalCharts && canvas) {
+    window.LocalCharts.drawDoughnut(canvas, values, colors, { labels, onHover: syncCenterAndLegend });
+    el.querySelectorAll('.legend-item').forEach((item) => {
+      const idx = Number(item.dataset.idx);
+      item.addEventListener('pointerenter', () => {
+        if (canvas.__setHighlight) canvas.__setHighlight(idx);
+        syncCenterAndLegend(idx);
+      });
+      item.addEventListener('pointerleave', () => {
+        if (canvas.__setHighlight) canvas.__setHighlight(-1);
+        syncCenterAndLegend(-1);
+      });
+    });
+  }
 }
 
 function renderAlerts(alerts) {
   const el = document.getElementById('alerts-list');
-  document.getElementById('alert-badge').textContent = alerts.length + ' today';
-  if (!alerts.length) { el.innerHTML = emptyState('No alerts today','Set limits to receive alerts'); return; }
-  const colorMap = { exceeded:'var(--danger)', warn:'var(--warn)' };
-  const bgMap    = { exceeded:'rgba(240,96,96,.12)', warn:'rgba(245,166,35,.12)' };
-  const iconMap  = { exceeded:'⚠', warn:'◎' };
-  el.innerHTML = alerts.map(a=>`
-    <div class="alert-item">
-      <div class="alert-icon" style="background:${bgMap[a.level]||bgMap.warn};color:${colorMap[a.level]||colorMap.warn}">${iconMap[a.level]||'◎'}</div>
-      <div class="alert-body">
-        <div class="alert-title">${a.app_name} — ${a.level === 'exceeded' ? 'limit exceeded' : '80% warning'}</div>
-        <div class="alert-time">${a.fired_at}</div>
-      </div>
-    </div>`).join('');
-}
-
-async function renderHourlyChart() {
-  const ctx = document.getElementById('hourlyChart');
-  if (!ctx) return;
-
-  let rows = [];
-  try {
-    rows = await apiFetch('/hourly');
-  } catch(e) {
-    if (hourlyChart) hourlyChart.destroy();
-    return;
-  }
-
-  // Only show hours 6am–current hour (trim leading and trailing zeros)
-  const nowHour    = new Date().getHours();
-  const active     = rows.filter(r => r.hour >= 6 && r.hour <= nowHour);
-  const labels     = active.map(r => r.label);
-  const data       = active.map(r => Math.round(r.minutes));
-  const maxMins    = Math.max(...data, 1);
-
-  if (hourlyChart) hourlyChart.destroy();
-  hourlyChart = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [{
-        data,
-        backgroundColor: data.map(v => {
-          const ratio = v / maxMins;
-          return ratio > 0.7 ? 'rgba(240,96,96,.75)'
-               : ratio > 0.4 ? 'rgba(245,166,35,.75)'
-               :                'rgba(91,196,245,.55)';
-        }),
-        borderRadius: 4,
-        borderSkipped: false,
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          ...CHART_OPTS.tooltip,
-          callbacks: { label: c => ` ${c.raw} min active` }
-        }
-      },
-      scales: {
-        x: { ticks: { color: CHART_OPTS.tick, font: { size: 10, family: "'DM Mono'" } }, grid: { display: false } },
-        y: { display: false, min: 0 }
-      }
-    }
-  });
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// WEEKLY
-// ══════════════════════════════════════════════════════════════════════════════
-
-async function loadWeekly() {
-  try {
-    const [weekly, totals] = await Promise.all([
-      apiFetch('/weekly'),
-      apiFetch('/daily-totals'),
-    ]);
-
-    // Compute week stats
-    const totalSecs  = totals.reduce((s,r)=>s+r.total_seconds,0);
-    const avgSecs    = totals.length ? totalSecs/totals.length : 0;
-
-    // Top app across the week
-    const appTotals = {};
-    weekly.forEach(r => { appTotals[r.app_name] = (appTotals[r.app_name]||0) + r.minutes; });
-    const topApp = Object.entries(appTotals).sort((a,b)=>b[1]-a[1])[0];
-
-    document.getElementById('w-total').textContent = fmt(totalSecs/60);
-    document.getElementById('w-avg').textContent   = fmt(avgSecs/60);
-    document.getElementById('w-topapp').textContent = topApp ? topApp[0] : '—';
-
-    renderWeekChart(weekly, totals);
-    renderWeekApps(appTotals);
-    renderDayChart(totals);
-  } catch(e) {
-    console.error('loadWeekly:', e);
-    document.getElementById('week-app-list').innerHTML = emptyState('No weekly data yet','Keep tracker running for a few days');
-  }
-}
-
-function renderWeekChart(weekly, totals) {
-  // Build per-app-per-day structure for stacked bars
-  const days    = totals.map(r => r.date);
-  const dayLabels = days.map(d => new Date(d+'T00:00:00').toLocaleDateString('en-US',{weekday:'short'}));
-
-  // Top 4 apps by total
-  const appTotals = {};
-  weekly.forEach(r => { appTotals[r.app_name] = (appTotals[r.app_name]||0) + r.minutes; });
-  const top4 = Object.entries(appTotals).sort((a,b)=>b[1]-a[1]).slice(0,4).map(e=>e[0]);
-
-  const datasets = top4.map(app => ({
-    label: app,
-    data: days.map(d => {
-      const row = weekly.find(r=>r.app_name===app && r.date===d);
-      return row ? Math.round(row.minutes) : 0;
-    }),
-    backgroundColor: hexBg(getColor(app), 0.75),
-    stack:'s',
-    borderRadius: 0,
-  }));
-
-  // "Other" dataset
-  const otherData = days.map(d => {
-    const topSum = top4.reduce((s,app)=>{ const r=weekly.find(x=>x.app_name===app&&x.date===d); return s+(r?r.minutes:0); },0);
-    const dayTotal = totals.find(r=>r.date===d);
-    return dayTotal ? Math.max(0, Math.round(dayTotal.total_minutes - topSum)) : 0;
-  });
-  if (otherData.some(v=>v>0)) {
-    datasets.push({ label:'Other', data:otherData, backgroundColor:'rgba(138,137,130,.45)', stack:'s', borderRadius:{ topLeft:4,topRight:4,bottomLeft:0,bottomRight:0 } });
-  }
-
-  const ctx = document.getElementById('weekChart');
-  if (weekChart) weekChart.destroy();
-  weekChart = new Chart(ctx, {
-    type:'bar', data:{ labels:dayLabels, datasets },
-    options:{
-      responsive:true, maintainAspectRatio:false,
-      plugins:{
-        legend:{ display:true, labels:{ color:'#8a8982', font:{size:11,family:"'DM Mono'"}, boxWidth:10, boxHeight:10, useBorderRadius:true, borderRadius:2, padding:16 } },
-        tooltip:{ ...CHART_OPTS.tooltip, callbacks:{ label: c=>` ${c.dataset.label}: ${fmt(c.raw)}` } }
-      },
-      scales:{
-        x:{ stacked:true, ticks:{color:'#8a8982',font:{size:12,family:"'DM Mono'"}}, grid:{display:false} },
-        y:{ stacked:true, ticks:{color:CHART_OPTS.tick, font:{size:10,family:"'DM Mono'"}, callback:v=>Math.floor(v/60)+'h'}, grid:{color:CHART_OPTS.grid} }
-      }
-    }
-  });
-}
-
-function renderWeekApps(appTotals) {
-  const el   = document.getElementById('week-app-list');
-  const list = Object.entries(appTotals).sort((a,b)=>b[1]-a[1]);
-  if (!list.length) { el.innerHTML = emptyState('No weekly data yet'); return; }
-  const max = list[0][1];
-  el.innerHTML = list.map(([name, mins]) => {
-    const color = getColor(name);
-    return `<div class="app-row">
-      <div class="app-avatar" style="background:${hexBg(color)};color:${color}">${abbr(name)}</div>
-      <div class="app-meta">
-        <div class="app-name">${name}</div>
-        <div class="app-bar-track"><div class="app-bar-fill" style="width:${Math.round(mins/max*100)}%;background:${color}"></div></div>
-      </div>
-      <div class="app-right"><div class="app-time">${fmt(mins)}</div><div class="app-limit">this week</div></div>
+  document.getElementById('alert-badge').textContent = `${alerts.length} today`;
+  if (!alerts.length) { el.innerHTML = '<div class="empty-state">No alerts fired today</div>'; return; }
+  el.innerHTML = alerts.slice(0, 8).map(a => {
+    const color = a.level === 'exceeded' ? 'var(--danger)' : 'var(--warn)';
+    const label = a.title || `${a.app_name} — ${a.level}`;
+    return `<div class="alert-item">
+      <div class="alert-icon" style="background:var(--bg3);color:${color}">${a.level === 'exceeded' ? '!' : 'i'}</div>
+      <div><div class="alert-title">${esc(label)}</div><div class="alert-time">${esc(a.fired_at)}</div></div>
     </div>`;
   }).join('');
 }
 
-function renderDayChart(totals) {
-  const ctx = document.getElementById('dayChart');
-  if (dayChart) dayChart.destroy();
-  if (!totals.length) return;
-  dayChart = new Chart(ctx, {
-    type:'line',
-    data:{
-      labels: totals.map(r=>new Date(r.date+'T00:00:00').toLocaleDateString('en-US',{weekday:'short'})),
-      datasets:[{ data:totals.map(r=>r.total_minutes), borderColor:'#7ee8a2', backgroundColor:'rgba(126,232,162,.08)', fill:true, tension:.4, pointBackgroundColor:'#7ee8a2', pointRadius:4, pointHoverRadius:6 }]
-    },
-    options:{
-      responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{display:false}, tooltip:{ ...CHART_OPTS.tooltip, callbacks:{label:c=>` ${fmt(c.raw)}`} } },
-      scales:{
-        x:{ ticks:{color:'#8a8982',font:{size:11,family:"'DM Mono'"}}, grid:{display:false} },
-        y:{ ticks:{color:CHART_OPTS.tick,font:{size:10,family:"'DM Mono'"},callback:v=>Math.floor(v/60)+'h'}, grid:{color:CHART_OPTS.grid} }
-      }
-    }
-  });
+function renderHourly(rows) {
+  const nowHour = new Date().getHours();
+  const displayed = rows.filter(r => r.hour <= nowHour);
+  document.getElementById('hourly-badge').textContent =
+    `Today · through ${fmtHour(nowHour)}`;
+  const summary = displayed.filter(r => r.seconds > 0)
+    .map(r => `${fmtHour(r.hour)}: ${r.minutes} minutes`).join('; ');
+  document.getElementById('hourly-summary').textContent = summary || 'No activity recorded today.';
+  const canvas = document.getElementById('hourlyChart');
+  if (!canvas || !window.LocalCharts) return;
+  canvas.dataset.responsive = '1';
+  const drawFn = () => window.LocalCharts.drawBar(
+    canvas,
+    displayed.map(r => r.label),
+    displayed.map(r => Math.round(r.minutes)),
+    (v, max) => (v / max) > 0.75 ? 'rgba(240,96,96,.82)' : (v / max) > 0.4 ? 'rgba(245,166,35,.80)' : 'rgba(91,196,245,.72)'
+  );
+  drawFn();
+  window.LocalCharts.observeResize(canvas, drawFn);
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// LIMITS
-// ══════════════════════════════════════════════════════════════════════════════
-
-let _todayApps = [];
-
-async function loadLimits() {
-  try {
-    const [limits, todayApps] = await Promise.all([ apiFetch('/limits'), apiFetch('/today') ]);
-    _todayApps = todayApps;
-
-    // Merge: show limits for all tracked apps + any existing limits
-    const tracked = todayApps.map(a => a.app_name);
-    const limitMap = {};
-    limits.forEach(l => { limitMap[l.app_name] = l; });
-    tracked.forEach(name => { if (!limitMap[name]) limitMap[name] = { app_name:name, limit_mins:0, enabled:false }; });
-
-    const allApps = Object.values(limitMap).sort((a,b)=>a.app_name.localeCompare(b.app_name));
-    if (!allApps.length) {
-      document.getElementById('limits-list').innerHTML = emptyState('No apps tracked yet','Start tracker.py first');
-      return;
-    }
-    renderLimits(allApps, todayApps);
-  } catch(e) {
-    document.getElementById('limits-list').innerHTML = emptyState('Could not load limits','Is api.py running?');
+// ── Analytics & Real Heatmap ──────────────────────────────────────────────────
+let analyticsCustomRange = false;
+let analyticsQuery = 'days=7';
+let analyticsRequest = 0;
+async function loadAnalytics(useCustomDates = undefined) {
+  const days = Number(document.getElementById('range-select').value) || 7;
+  const startIn = document.getElementById('analytics-start').value;
+  const endIn = document.getElementById('analytics-end').value;
+  if (useCustomDates === true && (!startIn || !endIn || startIn > endIn)) {
+    toast('Choose a valid start and end date', true); return;
   }
-}
-
-function renderLimits(limits, todayApps) {
-  const el = document.getElementById('limits-list');
-  el.innerHTML = limits.map((l,i) => {
-    const todayRow = todayApps.find(a=>a.app_name===l.app_name);
-    const usedMins = todayRow ? todayRow.minutes : 0;
-    const pct      = l.limit_mins > 0 ? Math.round(usedMins/l.limit_mins*100) : 0;
-    const over     = pct > 100;
-    const pctColor = over ? 'var(--danger)' : pct > 80 ? 'var(--warn)' : 'var(--accent)';
-    const color    = getColor(l.app_name);
-    return `<div class="limit-item">
-      <div class="app-avatar" style="background:${hexBg(color)};color:${color};width:34px;height:34px;border-radius:9px;flex-shrink:0">${abbr(l.app_name)}</div>
-      <div class="limit-app-info">
-        <div class="limit-app-name">${l.app_name}</div>
-        <div class="limit-app-today">Today: ${fmt(usedMins)}</div>
-      </div>
-      <div class="limit-controls">
-        <div style="display:flex;align-items:center;gap:6px">
-          <input class="limit-input" type="number" min="0" max="480" value="${l.limit_mins}" id="li-${i}" ${!l.enabled?'disabled':''}>
-          <span class="limit-unit">min</span>
-        </div>
-        <span class="limit-pct" style="color:${l.limit_mins>0?pctColor:'var(--text3)'}">
-          ${l.limit_mins>0 ? pct+'%' : '—'}
-        </span>
-        <label class="toggle-switch">
-          <input type="checkbox" ${l.enabled?'checked':''} onchange="toggleLimitRow(${i},this.checked)">
-          <div class="toggle-track"></div>
-          <div class="toggle-thumb"></div>
-        </label>
-      </div>
-    </div>`;
-  }).join('');
-  window._limitApps = limits;
-}
-
-function toggleLimitRow(i, checked) {
-  const inp = document.getElementById('li-'+i);
-  if (inp) inp.disabled = !checked;
-}
-
-async function saveLimits() {
-  if (!window._limitApps) return;
-  const payload = window._limitApps.map((l,i) => {
-    const inp = document.getElementById('li-'+i);
-    const enabled = document.querySelector(`#limits-list .limit-item:nth-child(${i+1}) input[type=checkbox]`);
-    return {
-      app_name  : l.app_name,
-      limit_mins: inp ? parseInt(inp.value)||0 : l.limit_mins,
-      enabled   : enabled ? enabled.checked : l.enabled,
-    };
-  });
+  if (useCustomDates !== undefined) {
+    analyticsCustomRange = useCustomDates;
+    analyticsQuery = useCustomDates ? `start=${encodeURIComponent(startIn)}&end=${encodeURIComponent(endIn)}` : `days=${days}`;
+  } else if (!analyticsCustomRange) analyticsQuery = `days=${days}`;
+  const query = analyticsQuery;
+  const requestId = ++analyticsRequest;
+  const params = new URLSearchParams(query);
+  const rangeLabel = analyticsCustomRange ? `${params.get('start')} → ${params.get('end')}` : `${days} days`;
+  document.getElementById('trend-badge').textContent = rangeLabel;
+  document.getElementById('apps-range-badge').textContent = rangeLabel;
+  const catElPre = document.getElementById('cat-list');
+  const appElPre = document.getElementById('week-app-list');
+  if (catElPre && !catElPre.children.length) catElPre.innerHTML = skeletonRows(3);
+  if (appElPre && !appElPre.children.length) appElPre.innerHTML = skeletonRows(4);
   try {
-    await fetch(API+'/limits', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
-    toast('✓ Limits saved');
-    loadLimits();
-  } catch(e) {
-    toast('✗ Save failed — is api.py running?');
-  }
-}
+    const data = await apiFetch(`/analytics?${query}`);
+    if (requestId !== analyticsRequest) return;
+    const heatEnd = data.end;
+    const heatStart = new Date(Math.max(Date.parse(data.start), Date.parse(heatEnd) - 13 * 86400000)).toISOString().slice(0, 10);
+    const grid = await apiFetch(`/heatmap?start=${heatStart}&end=${heatEnd}`);
+    if (requestId !== analyticsRequest) return;
+    document.getElementById('heatmap-range-badge').textContent = `${heatStart} → ${heatEnd}`;
+    animateMetric(document.getElementById('w-total'), data.total_seconds / 60, (v) => fmt(v));
+    const cmp = data.comparison;
+    document.getElementById('w-compare').textContent = (cmp && cmp.delta_pct !== null)
+      ? `Total (${cmp.delta_pct > 0 ? '+' : ''}${cmp.delta_pct}% vs preceding period)`
+      : 'Total screen time';
+    animateMetric(document.getElementById('w-avg'), data.avg_daily_seconds / 60, (v) => fmt(v));
+    animateMetric(document.getElementById('w-streak'), data.streak_days || 0, (v) => `${Math.round(v)} day(s)`);
 
-// ══════════════════════════════════════════════════════════════════════════════
-// HEATMAP
-// ══════════════════════════════════════════════════════════════════════════════
+    lastDailyTotalsCache = data.daily_totals || [];
+    const canvas = document.getElementById('dayChart');
+    if (canvas && window.LocalCharts) {
+      canvas.dataset.responsive = '1';
+      const drawFn = () => {
+        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        window.LocalCharts.drawLine(
+          canvas,
+          lastDailyTotalsCache.map(d => d.date),
+          lastDailyTotalsCache.map(d => Math.round(d.total_minutes)),
+          isLight ? '#0f9f5f' : '#7ee8a2',
+          isLight ? 'rgba(15,159,95,.14)' : 'rgba(126,232,162,.14)'
+        );
+      };
+      drawFn();
+      window.LocalCharts.observeResize(canvas, drawFn);
+    }
 
-async function loadHeatmap() {
-  try {
-    const grid = await apiFetch('/heatmap?days=7');
+    // Categories
+    const catEl = document.getElementById('cat-list');
+    if (!data.categories.length) {
+      catEl.innerHTML = '<div class="empty-state">No category data yet</div>';
+    } else {
+      const maxC = Math.max(...data.categories.map(c => c.seconds), 1);
+      catEl.innerHTML = data.categories.map(c => {
+        const col = getColor(c.category);
+        return `<div class="app-row">
+          <div class="app-meta">
+            <div class="app-name-line"><span class="app-name">${esc(c.category)}</span></div>
+            <div class="app-bar-track"><div class="app-bar-fill" style="width:${Math.round(c.seconds/maxC*100)}%;background:${col}"></div></div>
+          </div>
+          <div class="app-right"><div class="app-time">${esc(c.formatted)}</div></div>
+        </div>`;
+      }).join('');
+    }
+
+    // App totals
+    const appEl = document.getElementById('week-app-list');
+    if (!data.apps.length) {
+      appEl.innerHTML = '<div class="empty-state">No data in this range</div>';
+    } else {
+      const maxA = Math.max(...data.apps.map(a => a.seconds), 1);
+      appEl.innerHTML = data.apps.slice(0, 10).map(a => {
+        const col = getColor(a.app_name);
+        return `<div class="app-row">
+          <div class="app-meta">
+            <div class="app-name-line"><span class="app-name">${esc(a.app_name)}</span><span class="cat-tag">${esc(a.category)}</span></div>
+            <div class="app-bar-track"><div class="app-bar-fill" style="width:${Math.round(a.seconds/maxA*100)}%;background:${col}"></div></div>
+          </div>
+          <div class="app-right"><div class="app-time">${esc(a.formatted)}</div></div>
+        </div>`;
+      }).join('');
+    }
+
+    document.getElementById('insights-list').innerHTML = data.insights
+      .map(msg => `<div class="kv-row"><span>${esc(msg)}</span></div>`).join('');
+
     renderHeatmap(grid);
-  } catch(e) {
-    document.getElementById('heatmap-grid').innerHTML = emptyState('No heatmap data yet','Keep tracker running for a few days');
+    loadCategorySettings();
+  } catch (e) {
+    toast('Failed to load analytics: ' + e.message, true);
   }
+}
+
+async function loadCategorySettings() {
+  try {
+    const [limits, rules] = await Promise.all([apiFetch('/category-limits'), apiFetch('/category-rules')]);
+    const limitsEl = document.getElementById('category-limits-list');
+    limitsEl.innerHTML = limits.length ? limits.map(l => `<div class="kv-row">
+      <span>${esc(l.category)} · ${l.used_minutes} / ${l.limit_mins} min today ${l.over_limit ? '· over budget' : ''}</span>
+      <span><button class="btn btn-sm" data-toggle="${esc(l.category)}">${l.enabled ? 'On' : 'Off'}</button>
+      <button class="btn btn-danger btn-sm" data-remove="${esc(l.category)}">Remove</button></span></div>`).join('')
+      : '<div class="empty-state">No category budgets</div>';
+    limitsEl.querySelectorAll('[data-toggle]').forEach(b => b.onclick = () => {
+      const l = limits.find(x => x.category === b.dataset.toggle);
+      changeCategoryLimit(l.category, l.limit_mins, !l.enabled);
+    });
+    limitsEl.querySelectorAll('[data-remove]').forEach(b => b.onclick = () =>
+      removeCategoryItem(`/category-limits/${encodeURIComponent(b.dataset.remove)}`));
+    const rulesEl = document.getElementById('category-rules-list');
+    rulesEl.innerHTML = rules.length ? rules.map(r => `<div class="kv-row"><span>Contains ${esc(r.pattern)} → ${esc(r.category)}</span>
+      <button class="btn btn-danger btn-sm" data-rule="${r.id}">Remove</button></div>`).join('')
+      : '<div class="empty-state">No custom category rules</div>';
+    rulesEl.querySelectorAll('[data-rule]').forEach(b => b.onclick = () => removeCategoryItem(`/category-rules/${b.dataset.rule}`));
+  } catch (e) { toast('Could not load category settings: ' + e.message, true); }
+}
+async function changeCategoryLimit(category, limit_mins, enabled) {
+  try {
+    await apiFetch('/category-limits', { method: 'POST', body: JSON.stringify({ category, limit_mins, enabled }) });
+    toast('Category budget saved'); loadCategorySettings();
+  } catch (e) { toast(e.message, true); }
+}
+function saveCategoryLimit() {
+  const category = document.getElementById('category-limit-name').value.trim();
+  const mins = document.getElementById('category-limit-mins');
+  if (!category || !mins.reportValidity()) return;
+  changeCategoryLimit(category, mins.valueAsNumber, true);
+}
+async function saveCategoryRule() {
+  const pattern = document.getElementById('category-rule-pattern').value.trim();
+  const category = document.getElementById('category-rule-name').value.trim();
+  if (!pattern || !category) return;
+  try {
+    await apiFetch('/category-rules', { method: 'POST', body: JSON.stringify({ pattern, category }) });
+    toast('Category rule saved'); loadAnalytics();
+  } catch (e) { toast(e.message, true); }
+}
+async function removeCategoryItem(path) {
+  try { await apiFetch(path, { method: 'DELETE' }); toast('Removed'); loadAnalytics(); }
+  catch (e) { toast(e.message, true); }
 }
 
 function renderHeatmap(grid) {
-  const maxMins = Math.max(...grid.map(c=>c.minutes), 1);
-  const scale   = v => {
-    const stops = ['#0c0c0f','#0C447C','#185FA5','#378ADD','#85B7EB','#5bc4f5','#a8e6ff'];
-    return stops[Math.min(stops.length-1, Math.floor((v/maxMins)*stops.length))];
+  const container = document.getElementById('heatmap-grid');
+  if (!grid.length) { container.innerHTML = '<div class="empty-state">No hourly data recorded yet</div>'; return; }
+  const maxMins = Math.max(...grid.map(c => c.minutes), 1);
+  const days = [...new Set(grid.map(c => c.date))].sort();
+  const hours = [...Array(24).keys()];
+  const map = new Map(grid.map(c => [`${c.date}|${c.hour}`, c.minutes]));
+  const colorFor = m => {
+    if (m <= 0) return 'var(--bg3)';
+    const r = m / maxMins;
+    if (r < 0.25) return '#0C447C';
+    if (r < 0.5) return '#185FA5';
+    if (r < 0.75) return '#378ADD';
+    return '#5bc4f5';
   };
-
-  // Legend
-  const ls = document.getElementById('hm-legend-scale');
-  ls.innerHTML = [0,.2,.4,.6,.8,1].map(v=>`<div style="width:18px;height:10px;border-radius:2px;background:${scale(v*maxMins)}"></div>`).join('');
-
-  const days  = [...new Set(grid.map(c=>c.date))].sort();
-  const hours = [...new Set(grid.map(c=>c.hour))].sort((a,b)=>a-b);
-
-  const dayLabels = days.map(d => new Date(d+'T00:00:00').toLocaleDateString('en-US',{weekday:'short'}));
-
-  // Peak hour & quietest day
-  const hourTotals = {};
-  const dayTotals  = {};
-  grid.forEach(c => {
-    hourTotals[c.hour] = (hourTotals[c.hour]||0) + c.minutes;
-    dayTotals[c.date]  = (dayTotals[c.date]||0)  + c.minutes;
-  });
-  const peakHour   = Object.entries(hourTotals).sort((a,b)=>b[1]-a[1])[0];
-  const quietDay   = Object.entries(dayTotals).sort((a,b)=>a[1]-b[1])[0];
-
-  document.getElementById('hm-peak').textContent  = peakHour  ? fmtHour(+peakHour[0])  : '—';
-  document.getElementById('hm-quiet').textContent = quietDay  ? new Date(quietDay[0]+'T00:00:00').toLocaleDateString('en-US',{weekday:'short'}) : '—';
-  document.getElementById('hm-days').textContent  = days.length;
-
-  let html = `<table class="heatmap-table"><thead><tr><th></th>${dayLabels.map(d=>`<th class="hm-day-head">${d}</th>`).join('')}</tr></thead><tbody>`;
+  let html = `<table class="heatmap-table" id="hm-table"><thead><tr><th></th>${days.map(d => `<th class="hm-day-head">${esc(d.slice(5))}</th>`).join('')}</tr></thead><tbody>`;
   hours.forEach(h => {
-    html += `<tr><td class="hm-hour-label">${fmtHour(h)}</td>`;
+    html += `<tr><td class="hm-hour-label">${esc(fmtHour(h))}</td>`;
     days.forEach(d => {
-      const cell = grid.find(c=>c.date===d&&c.hour===h);
-      const mins = cell ? cell.minutes : 0;
-      html += `<td style="padding:2px"><div class="hm-cell" style="background:${scale(mins)}" title="${fmtHour(h)} ${d}: ${Math.round(mins)}min"></div></td>`;
+      const m = map.get(`${d}|${h}`) || 0;
+      const lvl = m <= 0 ? 'Idle' : (m / maxMins) < 0.25 ? 'Low' : (m / maxMins) < 0.5 ? 'Moderate' : (m / maxMins) < 0.75 ? 'High' : 'Peak';
+      html += `<td style="padding:2px"><button type="button" class="hm-cell" tabindex="-1" data-date="${esc(d)}" data-hour="${h}" data-mins="${m}" data-lvl="${lvl}" style="background:${colorFor(m)}" aria-label="${esc(d)} ${esc(fmtHour(h))}: ${m}m"></button></td>`;
     });
     html += '</tr>';
   });
   html += '</tbody></table>';
-  document.getElementById('heatmap-grid').innerHTML = html;
+  container.innerHTML = html;
+
+  const tbl = document.getElementById('hm-table');
+  const tip = document.getElementById('hm-tooltip');
+  if (tbl && tip) {
+    let pinned = null;
+    const applyHighlight = (d, h) => {
+      tbl.classList.add('has-hover');
+      tbl.querySelectorAll('.hm-cell').forEach(c => {
+        c.classList.toggle('hl', c.dataset.date === d || Number(c.dataset.hour) === h);
+      });
+    };
+    const clearHighlight = () => {
+      if (pinned) {
+        applyHighlight(pinned.d, pinned.h);
+        return;
+      }
+      tbl.classList.remove('has-hover');
+      tbl.querySelectorAll('.hm-cell.hl').forEach(c => c.classList.remove('hl'));
+    };
+    const cells = [...tbl.querySelectorAll('.hm-cell')];
+    if (cells.length) cells[0].tabIndex = 0;
+    cells.forEach((cell, index) => {
+      cell.addEventListener('focus', () => {
+        cells.forEach(c => c.tabIndex = -1);
+        cell.tabIndex = 0;
+        applyHighlight(cell.dataset.date, Number(cell.dataset.hour));
+      });
+      cell.addEventListener('blur', clearHighlight);
+      cell.addEventListener('keydown', e => {
+        const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -days.length, ArrowDown: days.length };
+        if (!(e.key in offsets)) return;
+        e.preventDefault();
+        const next = index + offsets[e.key];
+        if (next >= 0 && next < cells.length &&
+            (Math.abs(offsets[e.key]) !== 1 || days.length === 1 || Math.floor(next / days.length) === Math.floor(index / days.length))) cells[next].focus();
+      });
+      cell.addEventListener('pointermove', (evt) => {
+        const d = cell.dataset.date;
+        const h = Number(cell.dataset.hour);
+        const m = Number(cell.dataset.mins);
+        const lvl = cell.dataset.lvl;
+        applyHighlight(d, h);
+        const pinTag = pinned && pinned.d === d && pinned.h === h ? ' · pinned' : '';
+        tip.innerHTML = `<div class="tt-accent">${esc(d)} · ${esc(fmtHour(h))}${pinTag}</div><div>${m}m active · ${esc(lvl)}</div>`;
+        tip.style.left = Math.max(76, Math.min(window.innerWidth - 76, evt.clientX)) + 'px';
+        tip.style.top = Math.max(52, evt.clientY) + 'px';
+        tip.classList.add('show');
+      });
+      cell.addEventListener('click', () => {
+        const d = cell.dataset.date;
+        const h = Number(cell.dataset.hour);
+        if (pinned && pinned.d === d && pinned.h === h) {
+          pinned = null;
+          clearHighlight();
+          toast('Heatmap pin cleared');
+        } else {
+          pinned = { d, h };
+          applyHighlight(d, h);
+          toast(`Pinned ${d} · ${fmtHour(h)}`);
+        }
+      });
+    });
+    tbl.addEventListener('pointerleave', () => {
+      tip.classList.remove('show');
+      clearHighlight();
+    });
+  }
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// NAV & REFRESH
-// ══════════════════════════════════════════════════════════════════════════════
+// ── Limits Management ─────────────────────────────────────────────────────────
+function setUnsaved(flag) {
+  hasUnsavedLimits = flag;
+  document.getElementById('unsaved-bar').classList.toggle('show', flag);
+}
 
-const TITLES = {
-  today : ["Today's Overview",   () => today() + ' · live'],
-  week  : ["Weekly Report",      () => 'Last 7 days'],
-  limits: ["App Time Limits",    () => 'Set daily caps and alert thresholds'],
-  heatmap:["Usage Heatmap",      () => 'Hourly activity across the last 7 days'],
+async function loadLimits() {
+  const listEl = document.getElementById('limits-list');
+  if (listEl && !limitApps.length) listEl.innerHTML = skeletonRows(4);
+  try {
+    const [limits, todayApps] = await Promise.all([apiFetch('/limits'), apiFetch('/today')]);
+    todayUsageCache = todayApps;
+    const byId = new Map();
+    limits.forEach(l => byId.set(l.app_id, Object.assign({ used_mins: 0, remaining_mins: null }, l)));
+    todayApps.forEach(a => {
+      if (byId.has(a.app_id)) {
+        const cur = byId.get(a.app_id);
+        cur.used_mins = a.minutes;
+        cur.remaining_mins = a.remaining_mins;
+        if (!cur.category) cur.category = a.category;
+      } else {
+        byId.set(a.app_id, {
+          app_id: a.app_id, app_name: a.app_name, category: a.category,
+          limit_mins: 0, enabled: false, enforcement_mode: 'notify',
+          used_mins: a.minutes, remaining_mins: null, is_new: true
+        });
+      }
+    });
+    limitApps = [...byId.values()];
+    const cats = [...new Set(limitApps.map(l => l.category).filter(Boolean))].sort();
+    const sel = document.getElementById('limit-cat-filter');
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">All categories</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    sel.value = prev;
+    setUnsaved(false);
+    renderLimits();
+  } catch (e) {
+    document.getElementById('limits-list').innerHTML = `<div class="empty-state">Failed to load limits: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderLimits() {
+  const el = document.getElementById('limits-list');
+  const q = (document.getElementById('limit-search').value || '').trim().toLowerCase();
+  const cat = document.getElementById('limit-cat-filter').value || '';
+  const sort = document.getElementById('limit-sort').value || 'usage';
+
+  let list = limitApps.filter(l => (!q || l.app_name.toLowerCase().includes(q)) && (!cat || l.category === cat));
+  list.sort((a, b) => sort === 'name' ? a.app_name.localeCompare(b.app_name) : (b.used_mins || 0) - (a.used_mins || 0));
+
+  if (!list.length) { el.innerHTML = '<div class="empty-state">No matching apps. Add one above!</div>'; return; }
+
+  el.innerHTML = list.map(l => {
+    const idx = limitApps.indexOf(l);
+    const col = getColor(l.app_name);
+    const used = l.used_mins || 0;
+    const lim = Number(l.limit_mins) || 0;
+    const pct = (l.enabled && lim > 0) ? Math.min(100, Math.round((used / lim) * 100)) : 0;
+    const fillColor = pct >= 100 ? 'var(--danger)' : pct >= 80 ? 'var(--warn)' : 'var(--accent)';
+    const remText = (l.enabled && lim > 0) ? ` · ${fmt(Math.max(0, lim - used))} left (${pct}%)` : '';
+    return `<div class="limit-item" data-app="${esc(l.app_name)}">
+      <div class="app-avatar" style="background:${col}22;color:${col}">${esc(abbr(l.app_name))}</div>
+      <div class="app-meta">
+        <div class="app-name-line"><span class="app-name">${esc(l.app_name)}</span><span class="cat-tag">${esc(l.category || 'Other')}</span></div>
+        <div class="app-limit">Today: ${esc(fmt(used))}${esc(remText)}</div>
+        ${(l.enabled && lim > 0) ? `<div class="limit-mini-bar"><div class="limit-mini-fill" style="width:${pct}%;background:${fillColor}"></div></div>` : ''}
+      </div>
+      <div class="limit-controls">
+        ${[15, 30, 60, 120].map(p => `<button class="preset-btn ${lim === p && l.enabled ? 'selected' : ''}" onclick="applyPreset(${idx},${p})">${p}</button>`).join('')}
+        <input class="limit-input" type="number" min="0" max="1440" value="${lim}" onchange="updateLimitField(${idx},'limit_mins',Number(this.value))" aria-label="Minutes limit for ${esc(l.app_name)}">
+        <select class="select" onchange="updateLimitField(${idx},'enforcement_mode',this.value)" aria-label="Enforcement mode for ${esc(l.app_name)}">
+          ${[['notify','Notify'],['gentle_reminder','Remind'],['snooze','Snooze'],['focus_restriction','Focus reminder'],['graceful_close','Graceful close']].map(([v, lbl]) =>
+            `<option value="${v}" ${l.enforcement_mode===v?'selected':''}>${lbl}</option>`).join('')}
+        </select>
+        <label class="toggle-switch" title="Enable limit">
+          <input type="checkbox" ${l.enabled ? 'checked' : ''} onchange="updateLimitField(${idx},'enabled',this.checked)">
+          <span class="toggle-track"></span><span class="toggle-thumb"></span>
+        </label>
+        <button class="btn btn-sm" data-app="${esc(l.app_name)}" onclick="snoozeLimit(this.dataset.app)" title="Snooze 5 min">+5m</button>
+        ${(l.enabled && lim > 0 && used >= lim) ? `<button class="btn btn-accent btn-sm" data-app="${esc(l.app_name)}" onclick="openQuizModal(this.dataset.app)" title="Pass 10 MCQs to extend">Quiz +</button>` : ''}
+        ${l.is_new ? '' : `<button class="btn btn-danger btn-sm" data-app="${esc(l.app_name)}" onclick="removeLimit(this.dataset.app)" title="Delete limit">Del</button>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function updateLimitField(idx, field, value) {
+  if (!limitApps[idx]) return;
+  if (field === 'limit_mins') value = Math.max(0, Math.min(1440, Math.round(value || 0)));
+  limitApps[idx][field] = value;
+  setUnsaved(true);
+  if (field === 'limit_mins' || field === 'enabled') renderLimits();
+}
+
+function applyPreset(idx, mins) {
+  if (!limitApps[idx]) return;
+  limitApps[idx].limit_mins = mins;
+  limitApps[idx].enabled = true;
+  setUnsaved(true);
+  renderLimits();
+}
+
+async function addNewLimit() {
+  const name = (document.getElementById('new-app-name').value || '').trim();
+  const mins = Number(document.getElementById('new-app-mins').value);
+  const mode = document.getElementById('new-app-mode').value;
+  if (!name) { toast('Enter an app name', true); return; }
+  try {
+    await apiFetch('/limits', {
+      method: 'POST',
+      body: JSON.stringify([{ app_name: name, limit_mins: mins, enabled: true, enforcement_mode: mode }])
+    });
+    document.getElementById('new-app-name').value = '';
+    toast(`Added limit for ${name}`);
+    await loadLimits();
+  } catch (e) {
+    toast('Add failed: ' + e.message, true);
+  }
+}
+
+async function saveLimits() {
+  const payload = limitApps.map(l => ({
+    app_name: l.app_name,
+    limit_mins: Math.max(0, Math.min(1440, Math.round(Number(l.limit_mins) || 0))),
+    enabled: Boolean(l.enabled),
+    enforcement_mode: l.enforcement_mode || 'notify',
+  }));
+  try {
+    const res = await apiFetch('/limits', { method: 'POST', body: JSON.stringify(payload) });
+    setUnsaved(false);
+    toast(`Saved ${res.count} limit(s)`);
+    await loadLimits();
+  } catch (e) {
+    if (e.status === 423 && e.data && e.data.quiz_required) {
+      toast(e.message, true);
+      openQuizModal(e.data.app_name || 'App');
+      return;
+    }
+    toast('Save failed: ' + e.message, true);
+  }
+}
+
+async function removeLimit(name) {
+  if (!confirm(`Delete limit for ${name}?`)) return;
+  try {
+    await apiFetch('/limits/' + encodeURIComponent(name), { method: 'DELETE' });
+    const row = [...document.querySelectorAll('#limits-list .limit-item')].find(el => el.dataset.app === name);
+    if (row && !prefersReducedMotion()) {
+      row.classList.add('removing');
+      await new Promise(r => setTimeout(r, 250));
+    }
+    toast(`Deleted limit for ${name}`);
+    await loadLimits();
+  } catch (e) {
+    if (e.status === 423 && e.data && e.data.quiz_required) {
+      toast(e.message, true);
+      openQuizModal(e.data.app_name || name);
+      return;
+    }
+    toast('Delete failed: ' + e.message, true);
+  }
+}
+
+async function snoozeLimit(name) {
+  try {
+    const res = await apiFetch('/limits/' + encodeURIComponent(name) + '/snooze', {
+      method: 'POST', body: JSON.stringify({ minutes: 5 })
+    });
+    toast(`Snoozed ${name} (${res.snooze_count}/${res.daily_limit} today)`);
+  } catch (e) {
+    if (e.status === 423 && e.data && e.data.quiz_required) {
+      toast(e.message, true);
+      openQuizModal(e.data.app_name || name);
+      return;
+    }
+    toast(e.message, true);
+  }
+}
+
+// ── Focus Mode ────────────────────────────────────────────────────────────────
+let focusInterval = null;
+let focusMode = 'pomodoro';
+let focusPlannedMins = 25;
+let focusRemainingSecs = 25 * 60;
+let activeFocusSessionId = null;
+let focusDeadline = 0;
+
+function runFocusClock(seconds) {
+  clearInterval(focusInterval);
+  focusDeadline = Date.now() + seconds * 1000;
+  const tick = () => {
+    focusRemainingSecs = Math.max(0, Math.ceil((focusDeadline - Date.now()) / 1000));
+    renderTimer();
+    if (!focusRemainingSecs) stopTimer(true);
+  };
+  focusInterval = setInterval(tick, 250);
+  document.getElementById('focus-state-badge').textContent = 'Running';
+  document.getElementById('timer-start-btn').disabled = true;
+  document.getElementById('timer-pause-btn').disabled = false;
+  document.getElementById('timer-stop-btn').disabled = false;
+  updateFocusRingUI('running');
+}
+
+function restoreFocusClock(session) {
+  activeFocusSessionId = session.id;
+  focusMode = session.mode;
+  focusPlannedMins = session.duration_mins;
+  focusRemainingSecs = session.remaining_seconds;
+  renderTimer();
+  if (!session.paused_at) runFocusClock(focusRemainingSecs);
+  else {
+    document.getElementById('focus-state-badge').textContent = 'Paused';
+    document.getElementById('timer-start-btn').disabled = false;
+    document.getElementById('timer-pause-btn').disabled = true;
+    document.getElementById('timer-stop-btn').disabled = false;
+    updateFocusRingUI('paused');
+  }
+}
+
+const FOCUS_RING_CIRCUM = 2 * Math.PI * 96;
+
+function updateFocusRingUI(state) {
+  const wrap = document.getElementById('focus-ring-wrap');
+  const prog = document.getElementById('focus-ring-progress');
+  const sub = document.getElementById('focus-ring-sub');
+  const totalSecs = Math.max(1, focusPlannedMins * 60);
+  const ratio = Math.max(0, Math.min(1, focusRemainingSecs / totalSecs));
+  if (prog) {
+    prog.style.strokeDasharray = String(FOCUS_RING_CIRCUM);
+    prog.style.strokeDashoffset = String(FOCUS_RING_CIRCUM * (1 - ratio));
+  }
+  if (wrap && state) {
+    wrap.classList.toggle('running', state === 'running');
+    wrap.classList.toggle('paused', state === 'paused');
+    if (state === 'completed') {
+      wrap.classList.remove('completed');
+      void wrap.offsetWidth;
+      wrap.classList.add('completed');
+    }
+  }
+  if (sub && state) {
+    sub.textContent = state === 'running' ? `${focusMode.replace('_', ' ')} · running`
+      : state === 'paused' ? 'Paused'
+      : state === 'completed' ? 'Completed!' : 'Ready';
+  }
+}
+
+function playFocusChime() {
+  const toggle = document.getElementById('focus-chime-toggle');
+  if (!toggle || !toggle.checked) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [523.25, 659.25].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.14, ctx.currentTime + i * 0.16 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.16 + 0.55);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.16);
+      osc.stop(ctx.currentTime + i * 0.16 + 0.58);
+    });
+  } catch {}
+}
+
+function launchFocusBurst() {
+  if (prefersReducedMotion()) return;
+  const canvas = document.getElementById('focus-confetti');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  const cols = ['#7ee8a2', '#5bc4f5', '#b09ef8', '#f5a623'];
+  const parts = Array.from({ length: 24 }, (_, i) => {
+    const a = (i / 24) * Math.PI * 2 + Math.random() * 0.25;
+    const spd = 2.2 + Math.random() * 3.0;
+    return { x: w / 2, y: h / 2, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 0.8, life: 1, col: cols[i % cols.length], r: 2.5 + Math.random() * 2 };
+  });
+  const step = () => {
+    ctx.clearRect(0, 0, w, h);
+    let alive = false;
+    parts.forEach(p => {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.08;
+      p.life -= 0.028;
+      if (p.life > 0) {
+        alive = true;
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.col;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+    ctx.globalAlpha = 1;
+    if (alive) requestAnimationFrame(step);
+    else ctx.clearRect(0, 0, w, h);
+  };
+  requestAnimationFrame(step);
+}
+
+function renderTimer() {
+  const m = Math.floor(focusRemainingSecs / 60);
+  const s = focusRemainingSecs % 60;
+  document.getElementById('timer-display').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  updateFocusRingUI(focusInterval ? 'running' : undefined);
+}
+function selectFocusPreset(mode, mins) {
+  if (focusInterval || activeFocusSessionId) return;
+  focusMode = mode;
+  focusPlannedMins = mins;
+  focusRemainingSecs = mins * 60;
+  renderTimer();
+  updateFocusRingUI('ready');
+}
+function setCustomFocusDuration() {
+  const input = document.getElementById('focus-custom-mins');
+  if (!input.reportValidity() || !input.value) return;
+  if (focusInterval || activeFocusSessionId) { toast('End the current session first', true); return; }
+  selectFocusPreset('custom', input.valueAsNumber);
+  toast('Custom duration set');
+}
+async function startTimer() {
+  if (focusInterval) return;
+  if (!activeFocusSessionId) {
+    try {
+      const label = document.getElementById('focus-label').value.trim();
+      const s = await apiFetch('/focus/start', {
+        method: 'POST',
+        body: JSON.stringify({ mode: focusMode, duration_mins: focusPlannedMins, label })
+      });
+      activeFocusSessionId = s.id;
+    } catch (e) {
+      toast('Could not start session: ' + e.message, true);
+      return;
+    }
+  } else {
+    try {
+      const s = await apiFetch(`/focus/${activeFocusSessionId}/resume`, { method: 'POST' });
+      focusRemainingSecs = s.remaining_seconds;
+    } catch (e) { toast('Could not resume: ' + e.message, true); return; }
+  }
+  runFocusClock(focusRemainingSecs);
+}
+async function pauseTimer() {
+  if (!activeFocusSessionId) return;
+  try {
+    const s = await apiFetch(`/focus/${activeFocusSessionId}/pause`, { method: 'POST' });
+    focusRemainingSecs = s.remaining_seconds;
+  } catch (e) { toast('Could not pause: ' + e.message, true); return; }
+  clearInterval(focusInterval);
+  focusInterval = null;
+  document.getElementById('focus-state-badge').textContent = 'Paused';
+  document.getElementById('timer-start-btn').disabled = false;
+  document.getElementById('timer-pause-btn').disabled = true;
+  updateFocusRingUI('paused');
+}
+async function stopTimer(completed) {
+  clearInterval(focusInterval);
+  focusInterval = null;
+  if (activeFocusSessionId) {
+    try {
+      if (completed) await apiFetch('/focus');
+      else await apiFetch(`/focus/${activeFocusSessionId}/complete`, {
+        method: 'POST', body: JSON.stringify({ completed: false })
+      });
+    } catch (e) {
+      toast('Could not finish session: ' + e.message, true);
+      if (!completed) { runFocusClock(focusRemainingSecs); return; }
+    }
+    activeFocusSessionId = null;
+  }
+  focusRemainingSecs = focusPlannedMins * 60;
+  renderTimer();
+  document.getElementById('focus-state-badge').textContent = completed ? 'Completed!' : 'Ready';
+  document.getElementById('timer-start-btn').disabled = false;
+  document.getElementById('timer-pause-btn').disabled = true;
+  document.getElementById('timer-stop-btn').disabled = true;
+  updateFocusRingUI(completed ? 'completed' : 'ready');
+  if (completed) {
+    toast('Focus session completed!');
+    launchFocusBurst();
+    playFocusChime();
+  }
+  loadFocus();
+}
+async function loadFocus() {
+  try {
+    const [data, settings, schedules] = await Promise.all([
+      apiFetch('/focus'),
+      apiFetch('/settings'),
+      apiFetch('/schedules'),
+    ]);
+    if (data.active && !activeFocusSessionId) restoreFocusClock(data.active);
+    document.getElementById('focus-today-badge').textContent = `${data.today_focus_mins}m today`;
+    const el = document.getElementById('focus-history');
+    if (!data.sessions.length) { el.innerHTML = '<div class="empty-state">No focus sessions yet</div>'; }
+    else {
+      el.innerHTML = data.sessions.slice(0, 10).map(s => `<div class="kv-row">
+        <span>${esc(s.label || s.mode)} (${s.duration_mins}m)</span>
+        <span class="kv-val" style="color:${s.completed ? 'var(--accent)' : 'var(--text3)'}">${s.completed ? 'Done' : 'Ended'}</span>
+      </div>`).join('');
+    }
+    const br = settings.break_reminders || {};
+    document.getElementById('br-enabled').checked = br.enabled !== false;
+    document.getElementById('br-eye').value = br.eye_rest_mins ?? 20;
+    document.getElementById('br-stretch').value = br.stretch_mins ?? 45;
+    document.getElementById('br-hydrate').value = br.hydration_mins ?? 60;
+    document.getElementById('focus-distractors').value = (settings.focus_distractors || []).join(', ');
+    renderSchedules(schedules);
+  } catch {}
+}
+
+async function saveBreakSettings() {
+  try {
+    const distractors = document.getElementById('focus-distractors').value
+      .split(',').map(s => s.trim()).filter(Boolean);
+    await apiFetch('/settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        break_reminders: {
+          enabled: document.getElementById('br-enabled').checked,
+          eye_rest_mins: Number(document.getElementById('br-eye').value) || 0,
+          stretch_mins: Number(document.getElementById('br-stretch').value) || 0,
+          hydration_mins: Number(document.getElementById('br-hydrate').value) || 0,
+        },
+        focus_distractors: distractors,
+      })
+    });
+    toast('Focus & break settings saved');
+  } catch (e) { toast(e.message, true); }
+}
+
+function renderSchedules(schedules) {
+  const el = document.getElementById('schedules-list');
+  if (!schedules.length) { el.innerHTML = '<div class="empty-state">No schedules configured</div>'; return; }
+  el.innerHTML = schedules.map(s => `<div class="kv-row">
+    <div>
+      <div style="font-size:13px;font-weight:500">${esc(s.name)} <span class="cat-tag">${esc(s.schedule_type)}</span></div>
+      <div class="alert-time">${esc(s.days_of_week)} · ${esc(s.start_time)}–${esc(s.end_time)}${s.app_id ? ` · ${esc(s.app_id)}: ${s.limit_mins ?? 0} min` : ''}</div>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center">
+      <button class="btn btn-sm" onclick="toggleSched(${s.id}, ${!s.enabled})">${s.enabled ? 'On' : 'Off'}</button>
+      <button class="btn btn-danger btn-sm" onclick="deleteSched(${s.id})">Del</button>
+    </div>
+  </div>`).join('');
+}
+
+function updateScheduleFields() {
+  const type = document.getElementById('sched-type').value;
+  const isLimit = type === 'weekday_limit' || type === 'weekend_limit';
+  document.getElementById('sched-limit-fields').hidden = !isLimit;
+  if (type === 'weekday_limit') document.getElementById('sched-days').value = 'mon,tue,wed,thu,fri';
+  if (type === 'weekend_limit') document.getElementById('sched-days').value = 'sat,sun';
+}
+
+async function addSchedule() {
+  const name = (document.getElementById('sched-name').value || '').trim();
+  if (!name) { toast('Enter a schedule name', true); return; }
+  const type = document.getElementById('sched-type').value;
+  const isLimit = type === 'weekday_limit' || type === 'weekend_limit';
+  const app = document.getElementById('sched-app').value.trim();
+  const limit = document.getElementById('sched-limit');
+  if (isLimit && (!app || !limit.reportValidity() || limit.value === '')) {
+    toast('Enter an app name and a valid daily limit', true); return;
+  }
+  try {
+    await apiFetch('/schedules', {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        schedule_type: type,
+        ...(isLimit ? { app_name: app, limit_mins: limit.valueAsNumber } : {}),
+        start_time: document.getElementById('sched-start').value,
+        end_time: document.getElementById('sched-end').value,
+        days_of_week: document.getElementById('sched-days').value,
+        enabled: true,
+      })
+    });
+    document.getElementById('sched-name').value = '';
+    toast('Schedule added');
+    loadFocus();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function toggleSched(id, enabled) {
+  try {
+    await apiFetch(`/schedules/${id}`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+    loadFocus();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function deleteSched(id) {
+  try {
+    await apiFetch(`/schedules/${id}`, { method: 'DELETE' });
+    toast('Schedule removed');
+    loadFocus();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ── Privacy & Settings ────────────────────────────────────────────────────────
+async function loadSettings() {
+  loadBackups();
+  try {
+    const [goalsData, privacy, settings, startup] = await Promise.all([
+      apiFetch('/goals'), apiFetch('/privacy/summary'), apiFetch('/settings'), apiFetch('/startup')
+    ]);
+    document.getElementById('goal-screen').value = goalsData.goals.daily_screen_time ?? 300;
+    document.getElementById('goal-focus').value = goalsData.goals.daily_focus_time ?? 120;
+    document.getElementById('startup-setting').hidden = !startup.supported;
+    document.getElementById('startup-unavailable').hidden = startup.supported;
+    document.getElementById('startup-enabled').checked = startup.enabled;
+    document.getElementById('excluded-input').value = (settings.excluded_apps || []).join(', ');
+    document.getElementById('privacy-summary').innerHTML = `
+      <div class="kv-row"><span class="kv-key">Storage</span><span class="kv-val">${esc(privacy.storage_scope)}</span></div>
+      <div class="kv-row"><span class="kv-key">Retention policy</span><span class="kv-val">${privacy.retention_days} days</span></div>
+      <div class="kv-row"><span class="kv-key">Database size</span><span class="kv-val">${Math.round(privacy.database_size_bytes / 1024)} KB</span></div>
+      <p style="font-size:12px;color:var(--text2);margin-top:10px"><strong>Collected:</strong> ${esc(privacy.collected_data.join('; '))}.</p>
+      <p style="font-size:12px;color:var(--text2);margin-top:6px"><strong>Not collected:</strong> ${esc(privacy.not_collected.join('; '))}.</p>
+    `;
+  } catch (e) { toast('Failed to load settings: ' + e.message, true); }
+}
+
+async function saveStartupPreference() {
+  const input = document.getElementById('startup-enabled');
+  const status = document.getElementById('startup-status');
+  input.disabled = true;
+  status.textContent = 'Saving startup preference…';
+  try {
+    const result = await apiFetch('/startup', { method: 'PATCH', body: JSON.stringify({ enabled: input.checked }) });
+    input.checked = result.enabled;
+    status.textContent = result.enabled ? 'Starts automatically when you sign in.' : 'Automatic startup is off.';
+  } catch (e) {
+    input.checked = !input.checked;
+    status.textContent = 'Could not save startup preference. ' + e.message;
+  } finally { input.disabled = false; }
+}
+
+async function checkForUpdates() {
+  const button = document.getElementById('update-check-btn');
+  const install = document.getElementById('update-install-btn');
+  const status = document.getElementById('update-status');
+  button.disabled = true;
+  button.textContent = 'Checking…';
+  install.hidden = true;
+  try {
+    const update = await apiFetch('/updates/latest?refresh=1');
+    if (!update.available) {
+      status.textContent = `You have the latest release (${update.current_version}).`;
+    } else {
+      status.innerHTML = `Version ${esc(update.latest_version)} is available. ` +
+        `<a href="${esc(update.release_url)}" target="_blank" rel="noopener noreferrer">View release notes</a>.` +
+        (update.can_install ? '' : ` ${esc(update.install_reason)}`);
+      install.hidden = !update.can_install;
+      install.dataset.version = update.latest_version;
+    }
+  } catch (e) { status.textContent = 'Update check failed. ' + e.message; }
+  finally { button.disabled = false; button.textContent = 'Check for updates'; }
+}
+
+async function installUpdate() {
+  const button = document.getElementById('update-install-btn');
+  if (!confirm(`Download and install Digital Wellbeing ${button.dataset.version}? The app will close and reopen.`)) return;
+  button.disabled = true;
+  document.getElementById('update-status').textContent = 'Downloading and verifying the signed installer…';
+  try {
+    const result = await apiFetch('/updates/install', { method: 'POST', body: JSON.stringify({}) });
+    document.getElementById('update-status').textContent =
+      `Update ${result.version} is verified. Digital Wellbeing will close, update, and reopen.`;
+  } catch (e) {
+    document.getElementById('update-status').textContent = 'Update was not started. ' + e.message;
+    button.disabled = false;
+  }
+}
+
+async function saveGoals() {
+  try {
+    await apiFetch('/goals', {
+      method: 'POST',
+      body: JSON.stringify({
+        daily_screen_time: Number(document.getElementById('goal-screen').value) || 0,
+        daily_focus_time: Number(document.getElementById('goal-focus').value) || 0,
+      })
+    });
+    toast('Goals saved');
+    loadOverview();
+  } catch (e) { toast('Save failed: ' + e.message, true); }
+}
+
+async function pauseTracking(minutes) {
+  try {
+    await apiFetch('/tracking/pause', { method: 'POST', body: JSON.stringify({ minutes }) });
+    toast(`Tracking paused for ${minutes}m`);
+    updateHealth();
+  } catch (e) { toast(e.message, true); }
+}
+async function pauseTrackingTomorrow() {
+  try {
+    await apiFetch('/tracking/pause', { method: 'POST', body: JSON.stringify({ mode: 'tomorrow' }) });
+    toast('Tracking paused until tomorrow');
+    updateHealth();
+  } catch (e) { toast(e.message, true); }
+}
+async function resumeTracking() {
+  try {
+    await apiFetch('/tracking/resume', { method: 'POST' });
+    toast('Tracking resumed');
+    updateHealth();
+  } catch (e) { toast(e.message, true); }
+}
+function quickPauseToggle() {
+  if (currentHealth.paused) resumeTracking();
+  else pauseTracking(15);
+}
+async function saveExclusions() {
+  const list = document.getElementById('excluded-input').value.split(',').map(s => s.trim()).filter(Boolean);
+  try {
+    await apiFetch('/settings', { method: 'POST', body: JSON.stringify({ excluded_apps: list }) });
+    toast('Exclusions updated');
+  } catch (e) { toast(e.message, true); }
+}
+async function createBackup() {
+  try {
+    await apiFetch('/privacy/backup', { method: 'POST' });
+    toast('Verified backup created');
+    loadBackups();
+  } catch (e) { toast(e.message, true); }
+}
+async function loadBackups() {
+  const el = document.getElementById('backup-list');
+  try {
+    const files = await apiFetch('/privacy/backups');
+    el.innerHTML = files.length ? files.map(f => `<div class="kv-row"><span>${esc(f.filename)} · ${Math.round(f.size_bytes / 1024)} KB</span>
+      <a class="btn btn-sm" href="${API}/privacy/backups/${encodeURIComponent(f.filename)}" download>Download</a></div>`).join('')
+      : '<div class="empty-state">No backups yet</div>';
+  } catch (e) { el.textContent = 'Could not list backups: ' + e.message; }
+}
+async function deleteRange() {
+  const start = document.getElementById('del-start').value;
+  const end = document.getElementById('del-end').value;
+  if (!start || !end || start > end) { toast('Select a valid date range', true); return; }
+  if (!confirm(`Permanently delete usage, alerts, events and focus sessions from ${start} to ${end}? Existing backups will remain.`)) return;
+  try {
+    const res = await apiFetch('/privacy/delete-range', { method: 'POST', body: JSON.stringify({ start, end }) });
+    toast(`Deleted ${res.usage_deleted} usage rows and ${res.focus_deleted} focus sessions`);
+    loadSettings();
+  } catch (e) { toast(e.message, true); }
+}
+async function deleteAllHistory() {
+  const typed = prompt('Type DELETE_ALL to permanently clear tracked history. Existing backups will remain.');
+  if (typed !== 'DELETE_ALL') return;
+  try {
+    await apiFetch('/privacy/delete-all', { method: 'POST', body: JSON.stringify({ confirm: 'DELETE_ALL' }) });
+    toast('All history deleted');
+    loadSettings();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ── Diagnostics ───────────────────────────────────────────────────────────────
+async function loadDiagnostics() {
+  const bodyEl = document.getElementById('diag-body');
+  if (bodyEl && !bodyEl.children.length) bodyEl.innerHTML = skeletonRows(3);
+  try {
+    const d = await apiFetch('/diagnostics');
+    document.getElementById('diag-version').textContent = `v${d.version}`;
+    document.getElementById('diag-body').innerHTML = `
+      <div class="kv-row"><span class="kv-key">API Status</span><span class="kv-val">${esc(d.api)}</span></div>
+      <div class="kv-row"><span class="kv-key">Tracker Status</span><span class="kv-val">${esc(d.tracker.tracker)} (${esc(d.tracker.tracking)})</span></div>
+      <div class="kv-row"><span class="kv-key">Last Heartbeat</span><span class="kv-val">${esc(d.tracker.last_heartbeat || 'never')}</span></div>
+      <div class="kv-row"><span class="kv-key">Schema Version</span><span class="kv-val">v${d.schema_version}</span></div>
+      <div class="kv-row"><span class="kv-key">DB Integrity</span><span class="kv-val">${d.database.integrity.ok ? 'OK' : esc(d.database.integrity.result)}</span></div>
+      <div class="kv-row"><span class="kv-key">DB Size</span><span class="kv-val">${Math.round(d.database.size_bytes / 1024)} KB</span></div>
+      <div class="kv-row"><span class="kv-key">Default Enforcement</span><span class="kv-val">${esc(d.default_enforcement_mode)}</span></div>
+      <div class="kv-row"><span class="kv-key">OS Notifications</span><span class="kv-val">${d.notifications_enabled ? 'Enabled' : 'Disabled'}</span></div>
+    `;
+  } catch (e) {
+    document.getElementById('diag-body').innerHTML = `<div class="empty-state">${esc(e.message)}</div>`;
+  }
+}
+
+// ── Modals: App Drill-Down & Onboarding ───────────────────────────────────────
+let modalReturnFocus = null;
+function openModal(id) {
+  const modal = document.getElementById(id);
+  if (document.querySelector('.modal-backdrop.show')) return;
+  modalReturnFocus = document.activeElement;
+  modal.hidden = false;
+  modal.classList.add('show');
+  const first = modal.querySelector('input:not([disabled]), button:not([disabled]), select:not([disabled])');
+  if (first) first.focus();
+  const shell = document.querySelector('.app-shell');
+  shell.inert = true;
+  shell.setAttribute('aria-hidden', 'true');
+}
+function closeModal(id) {
+  const modal = document.getElementById(id);
+  if (!modal || !modal.classList.contains('show')) return;
+  modal.classList.remove('show');
+  modal.hidden = true;
+  const shell = document.querySelector('.app-shell');
+  shell.inert = false;
+  shell.removeAttribute('aria-hidden');
+  if (modalReturnFocus && modalReturnFocus.isConnected) modalReturnFocus.focus();
+  modalReturnFocus = null;
+}
+document.addEventListener('keydown', event => {
+  const modal = document.querySelector('.modal-backdrop.show');
+  if (modal && event.key === 'Tab') {
+    const items = [...modal.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex="0"]')]
+      .filter(el => el.getClientRects().length);
+    if (!items.length) { event.preventDefault(); return; }
+    const first = items[0], last = items[items.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      event.preventDefault(); last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+      event.preventDefault(); first.focus();
+    }
+  }
+  if (event.key === ' ' && event.target.matches('[role="button"]')) {
+    event.preventDefault(); event.target.click();
+  }
+}, true);
+
+async function openAppDetail(appName) {
+  try {
+    const d = await apiFetch('/apps/' + encodeURIComponent(appName) + '/detail?days=14');
+    document.getElementById('app-modal-title').textContent = d.app_name;
+    const peakLabel = d.peak_hour === null ? '—' : fmtHour(d.peak_hour);
+    document.getElementById('app-modal-body').innerHTML = `
+      <div class="kv-row"><span class="kv-key">Today</span><span class="kv-val">${esc(fmt(d.today_seconds / 60))}</span></div>
+      <div class="kv-row"><span class="kv-key">14-day total</span><span class="kv-val">${esc(fmt(d.total_seconds / 60))}</span></div>
+      <div class="kv-row"><span class="kv-key">Peak hour</span><span class="kv-val">${esc(peakLabel)}</span></div>
+      <div class="kv-row"><span class="kv-key">Category</span>
+        <input class="input" id="meta-cat" value="${esc(d.category || '')}" style="width:160px">
+      </div>
+      <div class="kv-row"><span class="kv-key">Display alias</span>
+        <input class="input" id="meta-alias" value="${esc(d.app_name || '')}" style="width:160px">
+      </div>
+      <div class="kv-row"><span class="kv-key">Enforcement</span>
+        <select class="select" id="meta-mode">
+          ${[['notify','Notify only'],['gentle_reminder','Gentle reminder'],['snooze','Snooze prompt'],['focus_restriction','Focus restriction'],['graceful_close','Graceful close']].map(([v, lbl]) =>
+            `<option value="${v}" ${d.enforcement_mode===v?'selected':''}>${lbl}</option>`).join('')}
+        </select>
+      </div>
+      <div class="mini-bar-wrap"><canvas id="app-detail-chart"></canvas></div>
+      <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
+        <button class="btn btn-accent btn-sm" data-app="${esc(appName)}" onclick="saveAppMetadata(this.dataset.app)">Save Changes</button>
+      </div>
+    `;
+    openModal('app-modal');
+    const dc = document.getElementById('app-detail-chart');
+    if (dc && window.LocalCharts && d.daily && d.daily.length) {
+      dc.dataset.responsive = '1';
+      window.LocalCharts.drawBar(
+        dc,
+        d.daily.map(r => r.date.slice(5)),
+        d.daily.map(r => Math.round(r.minutes)),
+        getColor(d.app_name)
+      );
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+async function saveAppMetadata(appName) {
+  try {
+    await apiFetch('/apps/' + encodeURIComponent(appName) + '/metadata', {
+      method: 'POST',
+      body: JSON.stringify({
+        display_name: document.getElementById('meta-alias').value.trim(),
+        category: document.getElementById('meta-cat').value.trim(),
+        enforcement_mode: document.getElementById('meta-mode').value,
+      })
+    });
+    closeModal('app-modal');
+    toast('App settings updated');
+    refreshAll();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function openSetup() {
+  try {
+    const [goals, settings] = await Promise.all([apiFetch('/goals'), apiFetch('/settings')]);
+    document.getElementById('ob-goal').value = goals.goals.daily_screen_time ?? 300;
+    document.getElementById('ob-focus').value = goals.goals.daily_focus_time ?? 120;
+    document.getElementById('ob-theme').value = settings.theme;
+    openModal('onboarding-modal');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function completeOnboarding(skipped) {
+  try {
+    if (!skipped) {
+      const goal = document.getElementById('ob-goal');
+      const focus = document.getElementById('ob-focus');
+      if (!goal.reportValidity() || !focus.reportValidity()) return;
+      const theme = document.getElementById('ob-theme').value;
+      await apiFetch('/goals', {
+        method: 'POST',
+        body: JSON.stringify({
+          daily_screen_time: goal.valueAsNumber,
+          daily_focus_time: focus.valueAsNumber,
+        })
+      });
+      await apiFetch('/settings', { method: 'POST', body: JSON.stringify({ theme, onboarding_done: true }) });
+      applyTheme(theme);
+    } else {
+      await apiFetch('/settings', { method: 'POST', body: JSON.stringify({ onboarding_done: true }) });
+    }
+    closeModal('onboarding-modal');
+    refreshAll();
+  } catch (e) { toast(e.message, true); }
+}
+
+function downloadDiagnostics() {
+  window.location.href = `${API}/diagnostics/download`;
+}
+
+function exportAnalyticsRange(format) {
+  let query = analyticsQuery;
+  if (query.startsWith('days=')) {
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+    start.setDate(start.getDate() - Number(query.slice(5)) + 1);
+    const localDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    query = `start=${localDate(start)}&end=${localDate(end)}`;
+  }
+  window.location.href = `${API}/export?format=${encodeURIComponent(format)}&${query}`;
+}
+
+// ── Export ────────────────────────────────────────────────────────────────────
+function exportData(format) {
+  window.location.href = `${API}/export?format=${encodeURIComponent(format)}`;
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+const SECTION_TITLES = {
+  overview: 'Overview',
+  analytics: 'Analytics & Heatmap',
+  focus: 'Focus Mode',
+  limits: 'App Time Limits',
+  settings: 'Privacy & Settings',
+  diagnostics: 'Diagnostics',
+};
+let activeSection = 'overview';
+
+// ── Quiz Gate (Online Current Affairs / Offline BODMAS) ──────────────────────
+const quizState = {
+  appName: '',
+  status: null,
+  selectedTopic: 'sports',
+  selectedCountry: 'India',
+  difficulty: 'medium',
+  extraMins: 15,
+  attempt: null,
+  currentIdx: 0,
+  answers: [],
 };
 
-function showSection(name) {
-  document.querySelectorAll('.nav-item').forEach((b,i) => {
-    b.classList.toggle('active', ['today','week','limits','heatmap'][i] === name);
-  });
-  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
-  document.getElementById('sec-'+name).classList.add('active');
-  document.getElementById('section-title').textContent = TITLES[name][0];
-  document.getElementById('section-date').textContent  = TITLES[name][1]();
-  if (name==='week')    loadWeekly();
-  if (name==='limits')  loadLimits();
-  if (name==='heatmap') loadHeatmap();
-}
-
-async function refreshAll() {
-  const active = document.querySelector('.nav-item.active');
-  const names  = ['today','week','limits','heatmap'];
-  const idx    = [...document.querySelectorAll('.nav-item')].indexOf(active);
-  const name   = names[idx] || 'today';
-  if (name==='today')   await loadToday();
-  if (name==='week')    await loadWeekly();
-  if (name==='limits')  await loadLimits();
-  if (name==='heatmap') await loadHeatmap();
-  toast('⟳ Refreshed');
-}
-
-async function exportCSV() {
+async function openQuizModal(appName) {
+  quizState.appName = appName;
+  quizState.attempt = null;
+  quizState.answers = [];
+  quizState.currentIdx = 0;
+  document.getElementById('quiz-modal-title').textContent = `Extend ${appName}`;
+  document.getElementById('quiz-subtitle').textContent = 'Checking connectivity & preparing quiz…';
+  document.getElementById('quiz-modal-body').innerHTML = skeletonRows(3);
+  openModal('quiz-modal');
   try {
-    const apps = await apiFetch('/today');
-    const rows = [['App','Minutes','Limit (min)','% Used','Over Limit']];
-    apps.forEach(a => rows.push([a.app_name, a.minutes, a.limit_mins||'', a.pct, a.over_limit]));
-    const csv  = rows.map(r=>r.join(',')).join('\n');
-    const blob = new Blob([csv], {type:'text/csv'});
-    const url  = URL.createObjectURL(blob);
-    const a    = Object.assign(document.createElement('a'), {href:url, download:'wellbeing-'+new Date().toISOString().slice(0,10)+'.csv'});
-    a.click();
-    URL.revokeObjectURL(url);
-    toast('↓ Exported CSV');
-  } catch(e) { toast('✗ Export failed'); }
-}
-
-function toast(msg) {
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.classList.add('show');
-  setTimeout(()=>el.classList.remove('show'), 2500);
-}
-
-// ── Browser push notifications ────────────────────────────────────────────────
-
-async function requestNotificationPermission() {
-  if (!('Notification' in window)) return;
-  if (Notification.permission === 'default') {
-    const perm = await Notification.requestPermission();
-    if (perm === 'granted') toast('✓ Browser notifications enabled');
+    const st = await apiFetch('/quiz/status');
+    quizState.status = st;
+    quizState.extraMins = st.default_extra_mins || 15;
+    renderQuizSetup();
+  } catch (e) {
+    document.getElementById('quiz-modal-body').innerHTML = `<div class="empty-state">${esc(e.message)}</div>`;
   }
 }
 
-function fireNotification(title, body, level) {
-  // In-page toast (always works)
-  const icon = level === 'exceeded' ? '⚠' : '◎';
-  toast(`${icon} ${title}`);
+function renderQuizSetup() {
+  const st = quizState.status || {};
+  const online = Boolean(st.online);
+  const qCount = st.question_count || 10;
+  const passTh = st.pass_threshold || 7;
+  const topics = st.topics || [];
+  const countries = st.countries || ['India', 'United States', 'United Kingdom', 'Japan'];
+  const maxExtra = st.max_extra_mins || 60;
+  const extraOpts = [10, 15, 30, 60].filter(m => m <= maxExtra);
 
-  // Native browser notification (requires permission)
-  if (Notification.permission === 'granted') {
-    const n = new Notification(title, {
-      body,
-      icon: level === 'exceeded'
-        ? 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><text y="28" font-size="28">⚠️</text></svg>'
-        : 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><text y="28" font-size="28">⏱️</text></svg>',
-      badge: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><text y="28" font-size="28">🌿</text></svg>',
-      tag: `wellbeing-${title}`,   // deduplicates — same tag replaces previous
-      requireInteraction: level === 'exceeded',  // stays until dismissed if exceeded
-    });
-    // Auto-close warnings after 8s; exceeded alerts stay until user dismisses
-    if (level !== 'exceeded') setTimeout(() => n.close(), 8000);
-    n.onclick = () => { window.focus(); n.close(); };
+  document.getElementById('quiz-subtitle').textContent =
+    `Answer ${passTh}/${qCount} MCQs correctly to extend today's limit.`;
+
+  const pillHtml = online
+    ? '<span class="quiz-mode-pill">● Online · Current Affairs MCQs</span>'
+    : '<span class="quiz-mode-pill offline">● Offline · BODMAS Math MCQs</span>';
+
+  const topicHtml = online ? `
+    <div class="quiz-label">Choose Current Affairs Topic</div>
+    <div class="quiz-chips">
+      ${topics.map(t => `<button type="button" class="quiz-chip ${quizState.selectedTopic === t.id ? 'active' : ''}" onclick="setQuizTopic('${esc(t.id)}')">${esc(t.label)}</button>`).join('')}
+    </div>
+    ${quizState.selectedTopic === 'country' ? `
+      <div class="quiz-label">Select or Enter Country</div>
+      <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
+        <select class="select" onchange="setQuizCountry(this.value)">
+          ${countries.map(c => `<option value="${esc(c)}" ${quizState.selectedCountry === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+        </select>
+        <input class="input" id="quiz-country-input" placeholder="Or type country name" value="${esc(quizState.selectedCountry)}" oninput="quizState.selectedCountry=this.value.trim()" style="flex:1;min-width:140px">
+      </div>` : ''}
+  ` : `
+    <div class="quiz-label">BODMAS Math Difficulty</div>
+    <div class="quiz-chips">
+      ${[['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']].map(([id, lbl]) =>
+        `<button type="button" class="quiz-chip ${quizState.difficulty === id ? 'active' : ''}" onclick="setQuizDifficulty('${id}')">${lbl}</button>`
+      ).join('')}
+    </div>
+    <p style="font-size:12px;color:var(--text2);margin-top:8px">No internet connection detected. You will solve ${qCount} integer BODMAS expressions (Brackets, Orders, Division, Multiplication, Addition, Subtraction).</p>
+  `;
+
+  document.getElementById('quiz-modal-body').innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      ${pillHtml}
+      <button type="button" class="btn btn-sm" onclick="openQuizModal(quizState.appName)">Recheck Network</button>
+    </div>
+    ${topicHtml}
+    <div class="quiz-label">Extra Time Requested</div>
+    <div class="quiz-chips">
+      ${extraOpts.map(m => `<button type="button" class="quiz-chip ${quizState.extraMins === m ? 'active' : ''}" onclick="setQuizExtra(${m})">+${m} min</button>`).join('')}
+    </div>
+    <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="btn" onclick="closeModal('quiz-modal')">Cancel</button>
+      <button type="button" class="btn btn-accent" onclick="startQuizAttempt()">Start ${qCount}-Question Quiz</button>
+    </div>
+  `;
+}
+
+function setQuizTopic(topic) { quizState.selectedTopic = topic; renderQuizSetup(); }
+function setQuizCountry(country) { quizState.selectedCountry = country; renderQuizSetup(); }
+function setQuizDifficulty(diff) { quizState.difficulty = diff; renderQuizSetup(); }
+function setQuizExtra(mins) { quizState.extraMins = mins; renderQuizSetup(); }
+
+async function startQuizAttempt() {
+  const body = {
+    app_name: quizState.appName,
+    requested_extra_mins: quizState.extraMins,
+    topic: quizState.selectedTopic,
+    country: quizState.selectedTopic === 'country' ? quizState.selectedCountry : undefined,
+    difficulty: quizState.difficulty,
+  };
+  document.getElementById('quiz-modal-body').innerHTML = skeletonRows(4);
+  try {
+    const attempt = await apiFetch('/quiz/start', { method: 'POST', body: JSON.stringify(body) });
+    quizState.attempt = attempt;
+    quizState.currentIdx = 0;
+    quizState.answers = Array(attempt.total_questions).fill(null);
+    if (attempt.fallback_reason) toast(attempt.fallback_reason);
+    renderQuizRunner();
+  } catch (e) {
+    toast(e.message, true);
+    renderQuizSetup();
   }
 }
 
-// ── SSE alert stream ──────────────────────────────────────────────────────────
+function renderQuizRunner() {
+  const a = quizState.attempt;
+  if (!a) return;
+  const idx = quizState.currentIdx;
+  const q = a.questions[idx];
+  const answeredCount = quizState.answers.filter(x => x !== null).length;
+  const pct = Math.round(((idx + 1) / a.total_questions) * 100);
+  const letters = ['A', 'B', 'C', 'D'];
 
-function connectAlertStream() {
-  if (!window.EventSource) {
-    console.warn('SSE not supported — falling back to polling');
+  document.getElementById('quiz-subtitle').textContent =
+    `${a.topic_label || a.topic} · Question ${idx + 1} of ${a.total_questions} · +${a.requested_extra_mins}m on pass`;
+
+  document.getElementById('quiz-modal-body').innerHTML = `
+    <div class="quiz-progress-track"><div class="quiz-progress-fill" style="width:${pct}%"></div></div>
+    <div class="quiz-dots">
+      ${a.questions.map((_q, i) => `<button type="button" class="quiz-dot ${quizState.answers[i] !== null ? 'answered' : ''} ${i === idx ? 'current' : ''}" onclick="jumpQuizQ(${i})">${i + 1}</button>`).join('')}
+    </div>
+    <div class="quiz-question-card">
+      <div class="quiz-question-text">${esc(q.question)}</div>
+      <div class="quiz-options">
+        ${q.options.map((opt, oi) => `
+          <button type="button" class="quiz-option ${quizState.answers[idx] === oi ? 'selected' : ''}" onclick="selectQuizAnswer(${idx}, ${oi})">
+            <span class="quiz-opt-key">${letters[oi]}</span>
+            <span>${esc(opt)}</span>
+          </button>`).join('')}
+      </div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <span style="font-size:11px;font-family:var(--mono);color:var(--text3)">Answered ${answeredCount}/${a.total_questions} · Keys 1–4</span>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="btn btn-sm" onclick="jumpQuizQ(${Math.max(0, idx - 1)})" ${idx === 0 ? 'disabled' : ''}>← Prev</button>
+        ${idx < a.total_questions - 1
+          ? `<button type="button" class="btn btn-accent btn-sm" onclick="jumpQuizQ(${idx + 1})">Next →</button>`
+          : `<button type="button" class="btn btn-accent btn-sm" onclick="submitQuizAttempt()" ${answeredCount < a.total_questions ? 'disabled' : ''}>Submit Answers</button>`}
+      </div>
+    </div>
+  `;
+}
+
+function jumpQuizQ(idx) {
+  if (!quizState.attempt) return;
+  quizState.currentIdx = Math.max(0, Math.min(quizState.attempt.total_questions - 1, idx));
+  renderQuizRunner();
+}
+
+function selectQuizAnswer(qIdx, optIdx) {
+  quizState.answers[qIdx] = optIdx;
+  renderQuizRunner();
+}
+
+async function submitQuizAttempt() {
+  const a = quizState.attempt;
+  if (!a) return;
+  if (quizState.answers.some(x => x === null)) {
+    toast('Please answer all 10 questions before submitting', true);
     return;
   }
-
-  const es = new EventSource(`${API}/alerts/stream`);
-
-  es.onopen = () => {
-    document.getElementById('status-text').textContent = 'Tracking active';
-  };
-
-  es.onmessage = (event) => {
-    try {
-      const alert = JSON.parse(event.data);
-      fireNotification(alert.title, alert.body, alert.level);
-
-      // Refresh the alerts list if Today tab is visible
-      const todayActive = document.getElementById('sec-today').classList.contains('active');
-      if (todayActive) loadToday();
-    } catch(e) {
-      console.error('SSE parse error:', e);
+  try {
+    const res = await apiFetch(`/quiz/${a.attempt_id}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ answers: quizState.answers, auto_apply: true }),
+    });
+    renderQuizResult(res);
+    if (res.passed) {
+      toast(`Passed ${res.score}/${res.total_questions}! +${res.applied_extra_mins}m added.`);
+      refreshAll();
+    } else {
+      toast(`Score ${res.score}/${res.total_questions} — try again`, true);
     }
-  };
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
 
-  es.onerror = () => {
-    document.getElementById('status-text').textContent = 'Reconnecting…';
-    // EventSource auto-reconnects — no manual retry needed
+function renderQuizResult(res) {
+  const letters = ['A', 'B', 'C', 'D'];
+  document.getElementById('quiz-subtitle').textContent = res.passed
+    ? `Unlocked! Today's limit is now ${res.new_limit_mins}m.`
+    : `Need ${res.pass_threshold}/${res.total_questions} to unlock extra time.`;
+
+  document.getElementById('quiz-modal-body').innerHTML = `
+    <div class="quiz-score-banner ${res.passed ? '' : 'failed'}">
+      <div>
+        <div style="font-size:18px;font-weight:700">${res.score} / ${res.total_questions} ${res.passed ? '· Passed!' : '· Not yet'}</div>
+        <div style="font-size:12px;color:var(--text2)">${res.passed ? `Added +${res.applied_extra_mins}m to ${esc(res.app_name)} until midnight.` : 'Review the explanations below and try 10 fresh questions.'}</div>
+      </div>
+    </div>
+    <div class="quiz-review-list">
+      ${res.review.map(r => `
+        <div class="quiz-review-item ${r.is_correct ? '' : 'wrong'}">
+          <div style="font-weight:600;margin-bottom:3px">Q${r.index + 1}. ${esc(r.question)}</div>
+          <div style="color:${r.is_correct ? 'var(--accent)' : 'var(--danger)'}">
+            Your answer: ${letters[r.selected]} (${esc(r.options[r.selected])})
+            ${r.is_correct ? '✓' : ` · Correct: ${letters[r.correct_index]} (${esc(r.options[r.correct_index])})`}
+          </div>
+          ${r.explanation ? `<div style="color:var(--text2);margin-top:2px">${esc(r.explanation)}</div>` : ''}
+        </div>`).join('')}
+    </div>
+    <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px">
+      ${res.passed
+        ? `<button type="button" class="btn btn-accent" onclick="closeModal('quiz-modal')">Done</button>`
+        : `<button type="button" class="btn" onclick="closeModal('quiz-modal')">Close</button>
+           <button type="button" class="btn btn-accent" onclick="openQuizModal(quizState.appName)">Retry with 10 New Questions</button>`}
+    </div>
+  `;
+  quizState.attempt = null;
+}
+
+// ── Command Palette (Ctrl+K / Cmd+K) ─────────────────────────────────────────
+let cmdkIndex = 0;
+let cmdkFiltered = [];
+
+function getCmdkCommands() {
+  const cmds = [
+    { label: 'Go to Overview', cat: 'Navigation', action: () => showSection('overview') },
+    { label: 'Go to Analytics & Heatmap', cat: 'Navigation', action: () => showSection('analytics') },
+    { label: 'Go to Focus Mode', cat: 'Navigation', action: () => showSection('focus') },
+    { label: 'Go to App Time Limits', cat: 'Navigation', action: () => showSection('limits') },
+    { label: 'Go to Privacy & Settings', cat: 'Navigation', action: () => showSection('settings') },
+    { label: 'Go to Diagnostics', cat: 'Navigation', action: () => showSection('diagnostics') },
+    { label: 'Start 25m Pomodoro Focus Session', cat: 'Focus', action: () => { showSection('focus'); selectFocusPreset('pomodoro', 25); startTimer(); } },
+    { label: currentHealth.paused ? 'Resume Tracking' : 'Pause Tracking (15m)', cat: 'Tracking', action: () => quickPauseToggle() },
+    { label: 'Toggle Light / Dark Theme', cat: 'Appearance', action: () => toggleTheme() },
+    { label: 'Refresh Current View', cat: 'System', action: () => refreshAll() },
+    { label: 'Download Redacted Diagnostics Bundle', cat: 'System', action: () => downloadDiagnostics() },
+  ];
+  (todayUsageCache || []).slice(0, 8).forEach(a => {
+    cmds.push({
+      label: `Open ${a.app_name} Details`,
+      cat: 'App',
+      action: () => openAppDetail(a.raw_name || a.app_name),
+    });
+  });
+  return cmds;
+}
+
+function renderCmdk() {
+  const q = (document.getElementById('cmdk-input').value || '').trim().toLowerCase();
+  const listEl = document.getElementById('cmdk-list');
+  cmdkFiltered = getCmdkCommands().filter(c => !q || c.label.toLowerCase().includes(q) || c.cat.toLowerCase().includes(q));
+  if (cmdkIndex >= cmdkFiltered.length) cmdkIndex = 0;
+  if (!cmdkFiltered.length) {
+    listEl.innerHTML = '<div class="empty-state" style="padding:18px">No matching commands</div>';
+    return;
+  }
+  listEl.innerHTML = cmdkFiltered.map((c, i) =>
+    `<button class="cmdk-item ${i === cmdkIndex ? 'active' : ''}" data-i="${i}"><span>${esc(c.label)}</span><span class="cmdk-item-cat">${esc(c.cat)}</span></button>`
+  ).join('');
+  listEl.querySelectorAll('.cmdk-item').forEach(btn => {
+    btn.addEventListener('click', () => runCmdk(Number(btn.dataset.i)));
+  });
+}
+
+function openCmdk() {
+  if (document.querySelector('.modal-backdrop.show')) return;
+  cmdkIndex = 0;
+  document.getElementById('cmdk-input').value = '';
+  openModal('cmdk-modal');
+  renderCmdk();
+  setTimeout(() => document.getElementById('cmdk-input').focus(), 40);
+}
+
+function runCmdk(idx) {
+  const cmd = cmdkFiltered[idx];
+  if (!cmd) return;
+  closeModal('cmdk-modal');
+  cmd.action();
+}
+
+document.getElementById('cmdk-input').addEventListener('input', () => { cmdkIndex = 0; renderCmdk(); });
+document.addEventListener('keydown', (evt) => {
+  if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === 'k') {
+    evt.preventDefault();
+    const modal = document.getElementById('cmdk-modal');
+    if (modal.classList.contains('show')) closeModal('cmdk-modal');
+    else openCmdk();
+    return;
+  }
+  if (evt.key === 'Escape') {
+    ['cmdk-modal', 'app-modal', 'onboarding-modal', 'quiz-modal'].forEach(id => closeModal(id));
+    closeExportMenu();
+    return;
+  }
+  const quizOpen = document.getElementById('quiz-modal').classList.contains('show');
+  if (quizOpen && quizState.attempt && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) {
+    const keyMap = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, b: 1, c: 2, d: 3 };
+    const low = evt.key.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(keyMap, low)) {
+      evt.preventDefault();
+      selectQuizAnswer(quizState.currentIdx, keyMap[low]);
+      return;
+    }
+    if (evt.key === 'ArrowRight' && quizState.currentIdx < quizState.attempt.total_questions - 1) {
+      evt.preventDefault();
+      jumpQuizQ(quizState.currentIdx + 1);
+      return;
+    }
+    if (evt.key === 'ArrowLeft' && quizState.currentIdx > 0) {
+      evt.preventDefault();
+      jumpQuizQ(quizState.currentIdx - 1);
+      return;
+    }
+  }
+  if (evt.key === '/' && activeSection === 'limits' && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) {
+    evt.preventDefault();
+    const s = document.getElementById('limit-search');
+    if (s) s.focus();
+    return;
+  }
+  const cmdkOpen = document.getElementById('cmdk-modal').classList.contains('show');
+  if (cmdkOpen && cmdkFiltered.length) {
+    if (evt.key === 'ArrowDown') { evt.preventDefault(); cmdkIndex = (cmdkIndex + 1) % cmdkFiltered.length; renderCmdk(); }
+    if (evt.key === 'ArrowUp') { evt.preventDefault(); cmdkIndex = (cmdkIndex - 1 + cmdkFiltered.length) % cmdkFiltered.length; renderCmdk(); }
+    if (evt.key === 'Enter') { evt.preventDefault(); runCmdk(cmdkIndex); }
+  }
+});
+
+// Close modals on backdrop click
+['app-modal', 'onboarding-modal', 'cmdk-modal', 'quiz-modal'].forEach(id => {
+  const backdrop = document.getElementById(id);
+  if (backdrop) {
+    backdrop.addEventListener('click', (evt) => {
+      if (evt.target === backdrop) closeModal(id);
+    });
+  }
+});
+
+function showSection(name) {
+  if (!Object.prototype.hasOwnProperty.call(SECTION_TITLES, name)) return;
+  activeSection = name;
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.getElementById('sec-' + name).classList.add('active');
+  document.querySelectorAll('[data-sec]').forEach(b => {
+    const selected = b.getAttribute('data-sec') === name;
+    b.classList.toggle('active', selected);
+    if (selected) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  document.getElementById('section-title').textContent = SECTION_TITLES[name] || name;
+  document.getElementById('section-title').focus();
+  updateNavIndicator();
+  if (window.LocalCharts) window.LocalCharts.hideTooltip();
+  refreshAll();
+}
+window.addEventListener('resize', () => updateNavIndicator());
+
+function refreshAll() {
+  updateHealth();
+  if (activeSection === 'overview') loadOverview();
+  if (activeSection === 'analytics') loadAnalytics();
+  if (activeSection === 'focus') loadFocus();
+  if (activeSection === 'limits') loadLimits();
+  if (activeSection === 'settings') loadSettings();
+  if (activeSection === 'diagnostics') loadDiagnostics();
+}
+
+// ── Cross-process SSE Alerts ──────────────────────────────────────────────────
+function connectEvents() {
+  if (!window.EventSource) return;
+  const es = new EventSource(`${API}/alerts/stream`);
+  es.onmessage = (evt) => {
+    try {
+      const data = JSON.parse(evt.data);
+      if (data.title) toast(data.title, data.level === 'exceeded');
+      if (activeSection === 'overview') loadOverview();
+      updateHealth();
+    } catch {}
   };
 }
 
-// ── Init ─────────────────────────────────────────────────────────────────────
-requestNotificationPermission();
-connectAlertStream();
-loadToday();
-
-// Auto-refresh today's data every 15 seconds
-setInterval(() => {
-  const active = document.querySelector('.section.active');
-  if (active && active.id === 'sec-today') loadToday();
-}, 15000);
+// ── Init ──────────────────────────────────────────────────────────────────────
+(async function init() {
+  updateNavIndicator();
+  updateFocusRingUI('ready');
+  if (window.location.protocol === 'file:') {
+    await updateHealth();
+    await loadOverview();
+    return;
+  }
+  try { await ensureToken(); } catch {}
+  try {
+    const s = await apiFetch('/settings');
+    if (s && !s.onboarding_done) {
+      openModal('onboarding-modal');
+    }
+    if (s && s.theme) applyTheme(s.theme);
+  } catch {}
+  await updateHealth();
+  await loadOverview();
+  connectEvents();
+  setInterval(() => {
+    updateHealth();
+    if (activeSection === 'overview') loadOverview();
+  }, 15000);
+})();
 </script>
 </body>
 </html>
