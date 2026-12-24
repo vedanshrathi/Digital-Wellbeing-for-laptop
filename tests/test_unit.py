@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+import alerts
 import config
 import enforcement
 import idle
@@ -21,8 +22,15 @@ class TestConfigAndNormalization(unittest.TestCase):
     def test_load_default_config_valid(self):
         cfg = config.load_config()
         self.assertEqual(cfg.server.host, "127.0.0.1")
+        self.assertEqual(cfg.app.version, Path(config.VERSION_PATH).read_text(encoding="utf-8").strip())
         self.assertEqual(cfg.enforcement.default_mode, "notify")
+        self.assertFalse(cfg.quiz.online_enabled)
+        self.assertFalse(cfg.quiz.gemini_enabled)
         self.assertLess(cfg.notifications.warning_threshold, cfg.notifications.reminder_threshold)
+
+    def test_config_version_must_match_canonical_version_file(self):
+        with self.assertRaisesRegex(ValueError, "must match canonical VERSION"):
+            config.parse_config({"app": {"version": "0.9.0"}})
 
     def test_reject_invalid_remote_host(self):
         with self.assertRaises(ValueError):
@@ -95,6 +103,41 @@ class TestIdleAndBuffer(unittest.TestCase):
 
 
 class TestEnforcement(unittest.TestCase):
+    def test_graceful_close_is_deferred_without_blocking_and_cancels_after_switch(self):
+        active = tracker.ActiveApp("Chrome.exe", pid=101, hwnd=202)
+        decision = enforcement.evaluate_limit("Chrome", 3600, 60, True, "graceful_close", grace_seconds=5)
+        tracker._pending_graceful_close = None
+        with patch.object(tracker, "_last_notice_at", {}), patch.object(tracker.db, "publish_event"), \
+                patch.object(tracker.time, "monotonic", return_value=100), \
+                patch.object(tracker.time, "sleep") as sleep, \
+                patch.object(tracker, "request_graceful_close") as close:
+            tracker._apply_enforcement(active, "Chrome", decision, config.load_config())
+            sleep.assert_not_called()
+            self.assertIsNotNone(tracker._pending_graceful_close)
+
+            buffer = tracker.SessionBuffer(flush_interval=10)
+            buffer.add_interval("Chrome", 2, datetime.now())
+            self.assertTrue(buffer.has_data())
+            with patch.object(tracker.time, "monotonic", return_value=104):
+                tracker._process_pending_graceful_close(active)
+            close.assert_not_called()
+
+            with patch.object(tracker.time, "monotonic", return_value=105):
+                tracker._process_pending_graceful_close(tracker.ActiveApp("Editor.exe", pid=303, hwnd=404))
+            close.assert_not_called()
+            self.assertIsNone(tracker._pending_graceful_close)
+
+            with patch.object(tracker.time, "monotonic", return_value=200):
+                tracker._apply_enforcement(active, "Chrome", decision, config.load_config())
+            with patch.object(tracker.time, "monotonic", return_value=205):
+                tracker._process_pending_graceful_close(active)
+            close.assert_called_once_with(active.pid, active.hwnd)
+
+    def test_windows_notification_uses_native_backend(self):
+        with patch.object(alerts, "OS", "Windows"), patch.object(alerts, "_windows_balloon") as native:
+            alerts._os_notify("Limit reached", "Time is up")
+        native.assert_called_once_with("Limit reached", "Time is up")
+
     def test_close_never_signals_process_on_unsupported_platforms(self):
         from unittest.mock import patch
 

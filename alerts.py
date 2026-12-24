@@ -14,6 +14,8 @@ import logging
 import platform
 import sqlite3
 import subprocess
+import threading
+import time
 
 from config import load_config
 from db import get_all_limits, get_today_usage, log_alert, publish_event
@@ -24,6 +26,63 @@ OS = platform.system()
 
 def _escape_applescript(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _windows_balloon(title: str, body: str) -> None:
+    """Show a native Windows notification-area balloon using the existing pywin32 dependency."""
+    try:
+        import pywintypes  # type: ignore
+        import win32api  # type: ignore
+        import win32con  # type: ignore
+        import win32gui  # type: ignore
+    except ImportError as exc:
+        log.debug("Windows notification backend missing: %s", exc)
+        return
+
+    def show() -> None:
+        hwnd = None
+        class_name = f"DigitalWellbeingNotification{threading.get_ident()}"
+        instance = win32api.GetModuleHandle(None)
+        try:
+            window_class = win32gui.WNDCLASS()
+            window_class.hInstance = instance
+            window_class.lpszClassName = class_name
+            window_class.lpfnWndProc = win32gui.DefWindowProc
+            class_atom = win32gui.RegisterClass(window_class)
+            hwnd = win32gui.CreateWindow(class_atom, class_name, 0, 0, 0, 0, 0, 0, 0, instance, None)
+            icon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
+            base_data = (hwnd, 1, win32gui.NIF_ICON, 0, icon, "Digital Wellbeing")
+            if not win32gui.Shell_NotifyIcon(win32gui.NIM_ADD, base_data):
+                return
+            info_data = (
+                hwnd,
+                1,
+                win32gui.NIF_INFO,
+                0,
+                icon,
+                "Digital Wellbeing",
+                body[:255],
+                7000,
+                title[:63],
+                win32gui.NIIF_INFO,
+            )
+            win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY, info_data)
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                win32gui.PumpWaitingMessages()
+                time.sleep(0.1)
+        except (OSError, RuntimeError, AttributeError, pywintypes.error) as exc:
+            log.debug("Windows notification failed: %s", exc)
+        finally:
+            if hwnd:
+                try:
+                    win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (hwnd, 1))
+                    win32gui.DestroyWindow(hwnd)
+                    win32gui.UnregisterClass(class_name, instance)
+                except (OSError, RuntimeError, AttributeError, pywintypes.error):
+                    pass
+
+    threading.Thread(target=show, name="wellbeing-notification", daemon=True).start()
 
 
 def _os_notify(title: str, body: str) -> None:
@@ -41,9 +100,7 @@ def _os_notify(title: str, body: str) -> None:
             script = f'display notification "{safe_body}" with title "{safe_title}" sound name "Ping"'
             subprocess.run(["osascript", "-e", script], check=False, timeout=5)
         elif OS == "Windows":
-            from win10toast import ToastNotifier  # type: ignore
-
-            ToastNotifier().show_toast(title, body, duration=6, threaded=True)
+            _windows_balloon(title, body)
         else:
             log.debug("OS notifications not supported on %s", OS)
     except FileNotFoundError as exc:

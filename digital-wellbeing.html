@@ -553,6 +553,19 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
             </div>
             <div id="startup-unavailable" class="alert-time">Login startup controls are available in the Windows desktop app.</div>
 
+            <div class="card-header" style="margin-top:20px"><span class="card-title">Quiz privacy</span></div>
+            <label class="kv-row" for="online-quizzes-enabled">
+              <span><span class="kv-key">Use online quiz questions</span><br><span class="alert-time">Off by default. When on, checks Google News and downloads headlines only after you start a quiz.</span></span>
+              <input type="checkbox" id="online-quizzes-enabled" onchange="saveQuizPreference('online_quizzes_enabled')">
+            </label>
+            <div id="gemini-quiz-row" hidden>
+              <label class="kv-row" for="gemini-quiz-enabled">
+                <span><span class="kv-key">Use Gemini to write quiz questions</span><br><span class="alert-time">Requires your Gemini API key and online questions. Sends fetched headlines to Google Gemini.</span></span>
+                <input type="checkbox" id="gemini-quiz-enabled" onchange="saveQuizPreference('gemini_quiz_enabled')">
+              </label>
+            </div>
+            <div id="quiz-preference-status" class="alert-time" aria-live="polite"></div>
+
             <div class="card-header" style="margin-top:20px"><span class="card-title">Pause Tracking</span></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn btn-sm" onclick="pauseTracking(15)">Pause 15m</button>
@@ -1925,6 +1938,13 @@ async function loadSettings() {
     document.getElementById('startup-setting').hidden = !startup.supported;
     document.getElementById('startup-unavailable').hidden = startup.supported;
     document.getElementById('startup-enabled').checked = startup.enabled;
+    document.getElementById('online-quizzes-enabled').checked = Boolean(settings.online_quizzes_enabled);
+    document.getElementById('gemini-quiz-row').hidden = !settings.gemini_api_key_configured;
+    document.getElementById('gemini-quiz-enabled').checked = Boolean(settings.gemini_quiz_enabled);
+    document.getElementById('gemini-quiz-enabled').disabled = !settings.online_quizzes_enabled;
+    document.getElementById('quiz-preference-status').textContent = settings.gemini_api_key_configured
+      ? 'Online questions and Gemini use are separate, optional settings.'
+      : 'Online questions can use public headlines; Gemini stays off unless you configure an API key.';
     document.getElementById('excluded-input').value = (settings.excluded_apps || []).join(', ');
     document.getElementById('privacy-summary').innerHTML = `
       <div class="kv-row"><span class="kv-key">Storage</span><span class="kv-val">${esc(privacy.storage_scope)}</span></div>
@@ -1950,6 +1970,38 @@ async function saveStartupPreference() {
     input.checked = !input.checked;
     status.textContent = 'Could not save startup preference. ' + e.message;
   } finally { input.disabled = false; }
+}
+
+async function saveQuizPreference(key) {
+  const online = document.getElementById('online-quizzes-enabled');
+  const gemini = document.getElementById('gemini-quiz-enabled');
+  const status = document.getElementById('quiz-preference-status');
+  const onlineBefore = key === 'online_quizzes_enabled' ? !online.checked : online.checked;
+  const geminiBefore = gemini.checked;
+  const update = { [key]: key === 'online_quizzes_enabled' ? online.checked : gemini.checked };
+  if (key === 'online_quizzes_enabled' && !online.checked) {
+    update.gemini_quiz_enabled = false;
+    gemini.checked = false;
+  }
+  online.disabled = true;
+  gemini.disabled = true;
+  status.textContent = 'Saving quiz privacy settings…';
+  try {
+    await apiFetch('/settings', { method: 'POST', body: JSON.stringify(update) });
+    gemini.disabled = !online.checked;
+    status.textContent = online.checked
+      ? 'Online questions are on. Network access happens only when you start a quiz.'
+      : 'Online questions are off. Quizzes use offline questions without a connectivity check.';
+    if (gemini.checked) status.textContent += ' Gemini question generation is also on.';
+  } catch (e) {
+    online.checked = onlineBefore;
+    gemini.checked = geminiBefore;
+    gemini.disabled = !online.checked;
+    status.textContent = 'Could not save quiz privacy settings. ' + e.message;
+  } finally {
+    online.disabled = false;
+    if (document.getElementById('gemini-quiz-row').hidden) gemini.disabled = false;
+  }
 }
 
 async function checkForUpdates() {
@@ -2278,7 +2330,7 @@ async function openQuizModal(appName) {
   quizState.answers = [];
   quizState.currentIdx = 0;
   document.getElementById('quiz-modal-title').textContent = `Extend ${appName}`;
-  document.getElementById('quiz-subtitle').textContent = 'Checking connectivity & preparing quiz…';
+  document.getElementById('quiz-subtitle').textContent = 'Loading quiz options…';
   document.getElementById('quiz-modal-body').innerHTML = skeletonRows(3);
   openModal('quiz-modal');
   try {
@@ -2293,7 +2345,7 @@ async function openQuizModal(appName) {
 
 function renderQuizSetup() {
   const st = quizState.status || {};
-  const online = Boolean(st.online);
+  const online = Boolean(st.online_enabled);
   const qCount = st.question_count || 10;
   const passTh = st.pass_threshold || 7;
   const topics = st.topics || [];
@@ -2328,13 +2380,13 @@ function renderQuizSetup() {
         `<button type="button" class="quiz-chip ${quizState.difficulty === id ? 'active' : ''}" onclick="setQuizDifficulty('${id}')">${lbl}</button>`
       ).join('')}
     </div>
-    <p style="font-size:12px;color:var(--text2);margin-top:8px">No internet connection detected. You will solve ${qCount} integer BODMAS expressions (Brackets, Orders, Division, Multiplication, Addition, Subtraction).</p>
+    <p style="font-size:12px;color:var(--text2);margin-top:8px">Online questions are off. This quiz stays on your device and uses ${qCount} integer BODMAS questions (Brackets, Orders, Division, Multiplication, Addition, Subtraction). Turn them on in Settings if you want current-affairs questions.</p>
   `;
 
   document.getElementById('quiz-modal-body').innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       ${pillHtml}
-      <button type="button" class="btn btn-sm" onclick="openQuizModal(quizState.appName)">Recheck Network</button>
+      <button type="button" class="btn btn-sm" onclick="openQuizModal(quizState.appName)">Reload options</button>
     </div>
     ${topicHtml}
     <div class="quiz-label">Extra Time Requested</div>

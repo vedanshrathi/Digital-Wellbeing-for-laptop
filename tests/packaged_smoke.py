@@ -23,6 +23,7 @@ def main() -> int:
     if not exe.is_file():
         print(f"Executable not found: {exe}")
         return 2
+    expected_version = (Path(__file__).resolve().parent.parent / "VERSION").read_text(encoding="utf-8").strip()
 
     with tempfile.TemporaryDirectory(prefix="wellbeing-package-smoke-") as tmp:
         root = Path(tmp)
@@ -62,11 +63,16 @@ def main() -> int:
                     time.sleep(0.5)
             else:
                 raise RuntimeError("Packaged supervisor did not become healthy")
+            if health["version"] != expected_version:
+                raise RuntimeError(f"Packaged version {health['version']} does not match VERSION {expected_version}")
             if b"Digital Wellbeing" not in request("/")[0]:
                 raise RuntimeError("Packaged dashboard did not load")
             if not request("/assets/charts.js")[0]:
                 raise RuntimeError("Packaged static assets did not load")
-            token = json.loads(request("/api/session")[0])["token"]
+            session_info = json.loads(request("/api/session")[0])
+            if session_info["version"] != expected_version:
+                raise RuntimeError("Packaged session version does not match VERSION")
+            token = session_info["token"]
             session, _ = request("/api/focus/start", "POST", token,
                                  {"mode": "custom", "duration_mins": 2, "label": "Package test"})
             session_id = json.loads(session)["id"]
@@ -76,7 +82,7 @@ def main() -> int:
             raw, _ = request("/api/privacy/backups/" + backup_name)
             if not raw.startswith(b"SQLite format 3\x00"):
                 raise RuntimeError("Downloaded backup is not a SQLite database")
-            print("Packaged startup, assets, API, focus sessions, verified backups, and download passed")
+            print(f"Packaged version {expected_version}, startup, assets, API, focus sessions, backups, and download passed")
         finally:
             if started:
                 try:

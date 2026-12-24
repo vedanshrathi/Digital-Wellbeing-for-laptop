@@ -11,6 +11,7 @@ import contextlib
 import logging
 import os
 import platform
+import re
 import sys
 import tomllib
 from dataclasses import dataclass, field
@@ -20,6 +21,10 @@ from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG_PATH = BASE_DIR / "config.toml"
+VERSION_PATH = BASE_DIR / "VERSION"
+APP_VERSION = VERSION_PATH.read_text(encoding="utf-8").strip()
+if not re.fullmatch(r"\d+\.\d+\.\d+", APP_VERSION):
+    raise ValueError(f"Version file must contain MAJOR.MINOR.PATCH: {VERSION_PATH}")
 FROZEN = bool(getattr(sys, "frozen", False))
 
 VALID_ENFORCEMENT_MODES = frozenset(
@@ -107,7 +112,7 @@ DEFAULT_CATEGORIES: dict[str, str] = {
 @dataclass(frozen=True)
 class AppConfig:
     name: str = "Digital Wellbeing"
-    version: str = "0.9.0"
+    version: str = APP_VERSION
 
 
 @dataclass(frozen=True)
@@ -164,6 +169,8 @@ class LoggingConfig:
 @dataclass(frozen=True)
 class QuizConfig:
     enabled: bool = True
+    online_enabled: bool = False
+    gemini_enabled: bool = False
     question_count: int = 10
     pass_threshold: int = 7
     default_extra_mins: int = 15
@@ -300,9 +307,14 @@ def parse_config(raw: dict[str, Any]) -> Config:
     log_raw = raw.get("logging", {})
     quiz_raw = raw.get("quiz", {})
 
+    configured_version = _as_str(app_raw.get("version", APP_VERSION), "app.version")
+    if configured_version != APP_VERSION:
+        raise ValueError(
+            f"Config 'app.version' ({configured_version}) must match canonical VERSION ({APP_VERSION})"
+        )
     app_cfg = AppConfig(
         name=_as_str(app_raw.get("name", "Digital Wellbeing"), "app.name"),
-        version=_as_str(app_raw.get("version", "0.4.0"), "app.version"),
+        version=APP_VERSION,
     )
 
     host = _as_str(srv_raw.get("host", "127.0.0.1"), "server.host")
@@ -423,6 +435,8 @@ def parse_config(raw: dict[str, Any]) -> Config:
     q_def_extra = _as_int(quiz_raw.get("default_extra_mins", min(15, q_max_extra)), "quiz.default_extra_mins", 1, q_max_extra)
     quiz_cfg = QuizConfig(
         enabled=_as_bool(quiz_raw.get("enabled", True), "quiz.enabled"),
+        online_enabled=_as_bool(quiz_raw.get("online_enabled", False), "quiz.online_enabled"),
+        gemini_enabled=_as_bool(quiz_raw.get("gemini_enabled", False), "quiz.gemini_enabled"),
         question_count=q_count,
         pass_threshold=q_pass,
         default_extra_mins=q_def_extra,

@@ -66,8 +66,11 @@ jobs:
       - name: Compile per-user installer
         shell: pwsh
         run: |
-          $version = python -c "import tomllib; print(tomllib.load(open('config.toml', 'rb'))['app']['version'])"
-          if ($LASTEXITCODE -ne 0 -or -not $version) { throw 'Could not read the app version from config.toml.' }
+          $version = (Get-Content 'VERSION' -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'VERSION must contain MAJOR.MINOR.PATCH.' }
+          $configVersion = python -c "import tomllib; print(tomllib.load(open('config.toml', 'rb'))['app']['version'])"
+          if ($LASTEXITCODE -ne 0 -or -not $configVersion) { throw 'Could not read the app version from config.toml.' }
+          if ($configVersion -ne $version) { throw "config.toml version $configVersion must match VERSION $version." }
           if ($env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF_NAME -ne "v$version") {
             throw "Release tag $env:GITHUB_REF_NAME must match config.toml version $version."
           }

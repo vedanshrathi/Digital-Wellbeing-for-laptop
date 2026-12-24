@@ -10,11 +10,14 @@ ROOT = Path(SPECPATH).parent
 datas = [
     (str(ROOT / "digital-wellbeing.html"), "."),
     (str(ROOT / "config.toml"), "."),
+    (str(ROOT / "VERSION"), "."),
     (str(ROOT / "assets"), "assets"),
 ]
 
 hiddenimports = [
     "waitress",
+    "pywintypes",
+    "win32api",
     "win32gui",
     "win32con",
     "win32process",

@@ -50,6 +50,16 @@ class ActiveApp:
     hwnd: int | None = None
 
 
+@dataclass(frozen=True)
+class PendingGracefulClose:
+    pid: int
+    hwnd: int | None
+    deadline: float
+
+
+_pending_graceful_close: PendingGracefulClose | None = None
+
+
 # ── Active Window Detection (platform-specific) ───────────────────────────────
 
 
@@ -252,6 +262,7 @@ ENFORCEMENT_NOTICE_COOLDOWN = 60.0
 
 
 def _apply_enforcement(active: ActiveApp, app_display: str, decision, cfg) -> None:
+    global _pending_graceful_close
     if decision.action == "none":
         return
 
@@ -281,10 +292,30 @@ def _apply_enforcement(active: ActiveApp, app_display: str, decision, cfg) -> No
             )
         _last_notice_at[app_id] = now
 
-    if decision.action == "graceful_close" and now - last >= ENFORCEMENT_NOTICE_COOLDOWN:
-        # Explicit opt-in only: wait briefly then send WM_CLOSE to the single active window.
-        if decision.grace_seconds > 0:
-            time.sleep(min(decision.grace_seconds, 10))
+    if decision.action == "graceful_close" and now - last >= ENFORCEMENT_NOTICE_COOLDOWN and active.pid is not None:
+        # Keep polling while the user has a short chance to switch away.
+        _pending_graceful_close = PendingGracefulClose(
+            pid=active.pid,
+            hwnd=active.hwnd,
+            deadline=now + min(max(0, decision.grace_seconds), 10),
+        )
+
+
+def _process_pending_graceful_close(active: ActiveApp | None) -> None:
+    """Close only the same foreground window after its non-blocking grace deadline."""
+    global _pending_graceful_close
+    pending = _pending_graceful_close
+    if pending is None:
+        return
+    if (
+        active is None
+        or active.pid != pending.pid
+        or (pending.hwnd is not None and active.hwnd != pending.hwnd)
+    ):
+        _pending_graceful_close = None
+        return
+    if time.monotonic() >= pending.deadline:
+        _pending_graceful_close = None
         request_graceful_close(active.pid, active.hwnd)
 
 
@@ -292,10 +323,12 @@ def _apply_enforcement(active: ActiveApp, app_display: str, decision, cfg) -> No
 
 
 def run() -> None:
+    global _pending_graceful_close
     import os
 
     cfg = load_config()
     db.init_db()
+    _pending_graceful_close = None
 
     if cfg.privacy.retention_days > 0:
         pruned = db.prune_old_data(cfg.privacy.retention_days)
@@ -377,6 +410,7 @@ def run() -> None:
             status = "idle"
 
         if status != "active":
+            _process_pending_graceful_close(None)
             break_tracker.reset()
             if buf.has_data():
                 flushed = buf.flush()
@@ -392,6 +426,7 @@ def run() -> None:
             continue
 
         active = get_active_app_info()
+        _process_pending_graceful_close(active)
         raw_name = active.name[:-4] if active.name.lower().endswith(".exe") else active.name
         app_id = normalize_app_id(raw_name)
         app_display = display_app_name(raw_name, aliases)

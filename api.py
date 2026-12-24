@@ -657,12 +657,18 @@ def create_app(
 
     @flask_app.get("/api/quiz/status")
     def quiz_status():
-        online = quiz.is_internet_connected(timeout=min(2.5, cfg.quiz.network_timeout_seconds))
+        online_enabled = bool(db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled))
+        gemini_enabled = bool(db.get_user_setting("gemini_quiz_enabled", cfg.quiz.gemini_enabled))
+        gemini_available = quiz.has_llm_api_key()
         return jsonify(
             {
                 "enabled": cfg.quiz.enabled,
-                "online": online,
-                "mode": "online_current_affairs" if online else "offline_bodmas",
+                "online_enabled": online_enabled,
+                "online": online_enabled,
+                "network_checked": False,
+                "gemini_available": gemini_available,
+                "gemini_enabled": gemini_enabled and gemini_available,
+                "mode": "online_current_affairs" if online_enabled else "offline_bodmas",
                 "question_count": cfg.quiz.question_count,
                 "pass_threshold": cfg.quiz.pass_threshold,
                 "default_extra_mins": cfg.quiz.default_extra_mins,
@@ -703,6 +709,11 @@ def create_app(
             difficulty=difficulty,
             count=cfg.quiz.question_count,
             timeout=cfg.quiz.network_timeout_seconds,
+            online_enabled=bool(db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled)),
+            gemini_enabled=(
+                bool(db.get_user_setting("gemini_quiz_enabled", cfg.quiz.gemini_enabled))
+                and quiz.has_llm_api_key()
+            ),
         )
         attempt = db.create_quiz_attempt(
             app_name,
@@ -949,6 +960,13 @@ def create_app(
                 "aliases": db.get_user_setting("aliases", {}),
                 "theme": db.get_user_setting("theme", "dark"),
                 "onboarding_done": bool(db.get_user_setting("onboarding_done", False)),
+                "online_quizzes_enabled": bool(
+                    db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled)
+                ),
+                "gemini_quiz_enabled": bool(
+                    db.get_user_setting("gemini_quiz_enabled", cfg.quiz.gemini_enabled)
+                ) and quiz.has_llm_api_key(),
+                "gemini_api_key_configured": quiz.has_llm_api_key(),
                 "defaults": {
                     "idle_timeout_minutes": cfg.tracking.idle_timeout_minutes,
                     "retention_days": cfg.privacy.retention_days,
@@ -965,6 +983,18 @@ def create_app(
         if not isinstance(body, dict):
             return _error("JSON object required")
         updated = {}
+        for key in ("online_quizzes_enabled", "gemini_quiz_enabled"):
+            if key in body and not isinstance(body[key], bool):
+                return _error(f"'{key}' must be a boolean")
+        requested_online = body.get(
+            "online_quizzes_enabled",
+            bool(db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled)),
+        )
+        if body.get("gemini_quiz_enabled") is True:
+            if not requested_online:
+                return _error("Enable online quiz questions before enabling Gemini")
+            if not quiz.has_llm_api_key():
+                return _error("Configure WELLBEING_LLM_API_KEY or GEMINI_API_KEY before enabling Gemini")
         if "excluded_apps" in body:
             raw_list = body["excluded_apps"]
             if not isinstance(raw_list, list) or not all(isinstance(x, str) for x in raw_list):
@@ -1001,6 +1031,17 @@ def create_app(
             val = bool(body["onboarding_done"])
             db.set_user_setting("onboarding_done", val)
             updated["onboarding_done"] = val
+        if "online_quizzes_enabled" in body:
+            val = body["online_quizzes_enabled"]
+            db.set_user_setting("online_quizzes_enabled", val)
+            updated["online_quizzes_enabled"] = val
+            if not val:
+                db.set_user_setting("gemini_quiz_enabled", False)
+                updated["gemini_quiz_enabled"] = False
+        if "gemini_quiz_enabled" in body:
+            val = body["gemini_quiz_enabled"]
+            db.set_user_setting("gemini_quiz_enabled", val)
+            updated["gemini_quiz_enabled"] = val
         return jsonify({"updated": updated})
 
     # ── Schedules, Category Limits, Category Rules & App Drill-Down ───────────
@@ -1163,8 +1204,8 @@ def create_app(
                     "User accounts, emails, or telemetry analytics",
                 ],
                 "outbound_network": [
-                    "Google News RSS (generic topic/country query only, when starting an online Quiz Gate)",
-                    "Gemini API (only if WELLBEING_LLM_API_KEY or GEMINI_API_KEY is explicitly configured)",
+                    "Google News RSS (only after online quiz questions are enabled in Settings and a quiz is started)",
+                    "Gemini API (only after online questions and Gemini are enabled in Settings and an API key is configured)",
                     "GitHub Releases API (only when manually checking for updates)",
                 ],
                 "retention_days": cfg.privacy.retention_days,

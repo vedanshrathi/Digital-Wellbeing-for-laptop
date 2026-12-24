@@ -74,10 +74,30 @@ class TestQuizUnit(unittest.TestCase):
         with patch.object(quiz, "is_internet_connected", return_value=True), patch.object(
             quiz, "fetch_rss_items", return_value=[]
         ):
-            res = quiz.generate_quiz(topic="finance", count=10)
+            res = quiz.generate_quiz(topic="finance", count=10, online_enabled=True)
         self.assertEqual(res["mode"], "offline_bodmas")
         self.assertEqual(len(res["questions"]), 10)
         self.assertIsNotNone(res["fallback_reason"])
+
+    def test_default_quiz_is_offline_without_connectivity_check(self):
+        with patch.object(quiz, "is_internet_connected") as check, patch.object(
+            quiz, "fetch_rss_items"
+        ) as fetch:
+            res = quiz.generate_quiz(count=3)
+        self.assertEqual(res["mode"], "offline_bodmas")
+        self.assertFalse(res["online"])
+        check.assert_not_called()
+        fetch.assert_not_called()
+
+    def test_gemini_generation_requires_separate_opt_in(self):
+        items = [{"title": "A recent headline with enough details for quiz questions", "source": "Test"}]
+        with patch.object(quiz, "fetch_rss_items", side_effect=[items, items, items, items]), patch.object(
+            quiz, "_optional_llm_questions", return_value=None
+        ) as llm, patch.object(quiz, "build_questions_from_rss_items", return_value=[]):
+            quiz.generate_current_affairs_questions("sports", count=2, gemini_enabled=False)
+            llm.assert_not_called()
+            quiz.generate_current_affairs_questions("sports", count=2, gemini_enabled=True)
+            llm.assert_called_once()
 
     def test_grading_and_validators(self):
         qs = [{"question": f"Q{i}", "options": ["0", "1", "2", "3"], "correct_index": 2} for i in range(10)]
@@ -141,10 +161,65 @@ class TestQuizIntegration(unittest.TestCase):
         )
         self.assertEqual(r_ok.status_code, 200)
 
+    def test_connectivity_check_requires_explicit_online_quiz_opt_in(self):
+        with patch.object(quiz, "is_internet_connected", return_value=False) as connectivity, patch.object(
+            quiz, "fetch_rss_items"
+        ) as fetch:
+            status = self.client.get("/api/quiz/status").get_json()
+            self.assertFalse(status["online_enabled"])
+            self.assertFalse(status["network_checked"])
+            connectivity.assert_not_called()
+            offline = self.client.post(
+                "/api/quiz/start", json={"app_name": "chrome"}, headers=self.headers
+            )
+            self.assertEqual(offline.status_code, 201)
+            self.assertEqual(offline.get_json()["mode"], "offline_bodmas")
+            connectivity.assert_not_called()
+            fetch.assert_not_called()
+
+            saved = self.client.post(
+                "/api/settings", json={"online_quizzes_enabled": True}, headers=self.headers
+            )
+            self.assertEqual(saved.status_code, 200)
+            status = self.client.get("/api/quiz/status").get_json()
+            self.assertTrue(status["online_enabled"])
+            self.assertFalse(status["network_checked"])
+            connectivity.assert_not_called()
+
+            started = self.client.post(
+                "/api/quiz/start", json={"app_name": "chrome"}, headers=self.headers
+            )
+            self.assertEqual(started.status_code, 201)
+            self.assertIsNotNone(started.get_json()["fallback_reason"])
+            connectivity.assert_called_once()
+
+    def test_gemini_opt_in_requires_online_quizzes_and_an_api_key(self):
+        with patch.object(quiz, "has_llm_api_key", return_value=False):
+            no_online = self.client.post(
+                "/api/settings", json={"gemini_quiz_enabled": True}, headers=self.headers
+            )
+            self.assertEqual(no_online.status_code, 400)
+            self.assertFalse(db.get_user_setting("gemini_quiz_enabled", False))
+
+            db.set_user_setting("online_quizzes_enabled", True)
+            no_key = self.client.post(
+                "/api/settings", json={"gemini_quiz_enabled": True}, headers=self.headers
+            )
+            self.assertEqual(no_key.status_code, 400)
+            self.assertFalse(db.get_user_setting("gemini_quiz_enabled", False))
+
+        with patch.object(quiz, "has_llm_api_key", return_value=True):
+            accepted = self.client.post(
+                "/api/settings", json={"gemini_quiz_enabled": True}, headers=self.headers
+            )
+            self.assertEqual(accepted.status_code, 200)
+            self.assertTrue(db.get_user_setting("gemini_quiz_enabled", False))
+
     def test_offline_bodmas_pass_extends_today_temp_limit_and_fail_does_not(self):
         with patch.object(quiz, "is_internet_connected", return_value=False):
             st = self.client.get("/api/quiz/status").get_json()
             self.assertFalse(st["online"])
+            self.assertFalse(st["network_checked"])
             self.assertEqual(st["mode"], "offline_bodmas")
 
             started = self.client.post(
@@ -211,6 +286,7 @@ class TestQuizIntegration(unittest.TestCase):
             self.assertEqual(decision.action, "none")
 
     def test_online_current_affairs_and_single_use_grant_token(self):
+        db.set_user_setting("online_quizzes_enabled", True)
         with patch.object(quiz, "is_internet_connected", return_value=True), patch.object(
             quiz,
             "fetch_rss_items",

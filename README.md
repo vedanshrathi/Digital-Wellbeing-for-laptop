@@ -12,7 +12,7 @@ A local-first desktop app for tracking screen time, setting app and category lim
 - Pause tracking, exclude apps, export data, and create or restore database backups.
 - Start automatically at Windows sign-in and check for signed Windows updates from Settings.
 
-Tracking and dashboard data stay on the device. The tracker records foreground app names and time; it does not record keystrokes, screenshots, or browsing history. The app contacts GitHub only when you manually check for an update.
+Tracking and dashboard data stay on the device. The tracker records foreground app names and time; it does not record keystrokes, screenshots, or browsing history. Online quiz questions are off by default; with the option off, quizzes use offline arithmetic and make no connectivity check. If enabled in Settings, the app checks Google News and can fetch topic headlines when you start a quiz. Gemini question generation needs a `WELLBEING_LLM_API_KEY` or `GEMINI_API_KEY` environment variable and a separate Settings opt-in; selected headlines are sent to Google Gemini. The updater contacts GitHub only when you manually check for updates.
 
 ## Run from source
 
@@ -54,14 +54,17 @@ On Windows, install the project dependencies, PyInstaller, and Inno Setup 7:
 python -m pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm --clean --workpath build/ci-work --distpath build/ci-dist packaging/digital_wellbeing.spec
 winget install --id JRSoftware.InnoSetup.7 -e
-& "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe" "/DSourceDir=..\build\ci-dist" "/DPublisherThumbprint=" packaging/windows_installer.iss
+$version = (Get-Content VERSION -Raw).Trim()
+$configVersion = python -c "import tomllib; print(tomllib.load(open('config.toml', 'rb'))['app']['version'])"
+if ($version -ne $configVersion) { throw "config.toml version must match VERSION ($version)." }
+& "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe" "/DAppVersion=$version" "/DSourceDir=..\build\ci-dist" "/DPublisherThumbprint=" packaging/windows_installer.iss
 ```
 
 The installer is written to `build\ci-dist\DigitalWellbeingSetup.exe`. Unsigned local builds are for testing and cannot use automatic updates.
 
 ### Build and publish a signed release
 
-Before creating a version tag, set the same version in `config.toml` and `CHANGELOG.md`. For a tag such as `v0.9.1`, configure these GitHub repository Actions values:
+`VERSION` is the canonical app version. Keep `config.toml`'s `[app].version` equal to it; startup and CI reject a mismatch. Before creating a version tag, add the matching release entry to `CHANGELOG.md`. For a tag such as `v1.6.1`, configure these GitHub repository Actions values:
 
 - Secret `WINDOWS_SIGNING_CERTIFICATE_PFX_BASE64`: base64-encoded PFX containing the trusted code-signing certificate and private key.
 - Secret `WINDOWS_SIGNING_CERTIFICATE_PASSWORD`: PFX password.
@@ -73,7 +76,7 @@ To make a signed build available in the app, publish a GitHub Release for the ma
 
 ## Configuration and data
 
-Edit [config.toml](config.toml) to configure polling and flush intervals, idle timeout, alert thresholds, default limit behavior, retention, and app aliases. Settings are validated at startup.
+Edit [config.toml](config.toml) to configure polling and flush intervals, idle timeout, alert thresholds, default limit behavior, retention, app aliases, and default quiz-network policy. `[quiz].online_enabled` and `[quiz].gemini_enabled` both default to `false`. The Settings controls let you opt in for this user. Settings are validated at startup, including the version match with `VERSION`.
 
 By default, packaged databases, backups, and logs are stored under `%LOCALAPPDATA%\DigitalWellbeing`. Source runs use `.wellbeing-runtime` in the project directory. Keep backup copies secure: they contain usage history, app names, settings, and focus labels.
 

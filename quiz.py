@@ -433,10 +433,9 @@ def _optional_llm_questions(
     timeout: float,
 ) -> list[dict[str, Any]] | None:
     """
-    Optional hook: if GEMINI_API_KEY or WELLBEING_LLM_API_KEY is present in env,
-    turn live headlines into polished current-affairs MCQs in strict JSON.
+    Optional hook: call only when the user enabled Gemini and an API key is present.
     """
-    api_key = os.environ.get("WELLBEING_LLM_API_KEY") or os.environ.get("GEMINI_API_KEY")
+    api_key = get_llm_api_key()
     if not api_key or not items:
         return None
     headlines = "\n".join(f"- {it['title']} ({it['source']})" for it in items[:18])
@@ -494,6 +493,14 @@ def _optional_llm_questions(
     except (OSError, urllib.error.URLError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         log.debug("Optional LLM MCQ upgrade failed (falling back to RSS): %s", exc)
         return None
+
+
+def get_llm_api_key() -> str | None:
+    return os.environ.get("WELLBEING_LLM_API_KEY") or os.environ.get("GEMINI_API_KEY")
+
+
+def has_llm_api_key() -> bool:
+    return bool(get_llm_api_key())
 
 
 def build_questions_from_rss_items(
@@ -594,6 +601,7 @@ def generate_current_affairs_questions(
     country: str | None = None,
     count: int = 10,
     timeout: float = 4.0,
+    gemini_enabled: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
     """
     Fetch live headlines for the selected topic/country and produce `count` MCQs.
@@ -615,7 +623,11 @@ def generate_current_affairs_questions(
         return [], label
 
     # Optional LLM upgrade if user configured an API key
-    llm_qs = _optional_llm_questions(topic_items, label, count=count, timeout=timeout)
+    llm_qs = (
+        _optional_llm_questions(topic_items, label, count=count, timeout=timeout)
+        if gemini_enabled
+        else None
+    )
     if llm_qs:
         return llm_qs, label
 
@@ -631,15 +643,18 @@ def generate_quiz(
     difficulty: str = "medium",
     count: int = 10,
     timeout: float = 4.0,
-    check_online: bool | None = None,
+    online_enabled: bool = False,
+    gemini_enabled: bool = False,
 ) -> dict[str, Any]:
     """
-    Top-level quiz generator:
-      - Online -> Current affairs MCQs on user-selected topic/country.
-      - Offline (or if feed fails) -> BODMAS arithmetic MCQs.
+    Top-level quiz generator. Network access is impossible unless online_enabled is true.
+    Gemini is used only when gemini_enabled is true and an API key is present.
     """
-    online = is_internet_connected(timeout=min(2.5, timeout)) if check_online is None else bool(check_online)
-    fallback_reason: str | None = None
+    online = bool(online_enabled) and is_internet_connected(timeout=min(2.5, timeout))
+    fallback_reason: str | None = (
+        "Online questions were unavailable, so this quiz stayed offline."
+        if online_enabled and not online else None
+    )
 
     if online:
         questions, label = generate_current_affairs_questions(
@@ -647,6 +662,7 @@ def generate_quiz(
             country=country,
             count=count,
             timeout=timeout,
+            gemini_enabled=gemini_enabled,
         )
         if len(questions) >= count:
             return {

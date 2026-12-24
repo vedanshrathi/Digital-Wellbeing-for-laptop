@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Make online quiz traffic opt-in, keep connectivity checks off by default, and require a separate Gemini opt-in.
+- Use `VERSION` as the canonical application version and reject config drift at startup and in CI.
+- Schedule graceful window-close requests across tracker polls so the tracker keeps sampling during the grace period.
+- Replace `win10toast` with a native Windows notification-area balloon using the existing `pywin32` dependency.
 - Add a per-user Windows installer with Start menu and optional desktop shortcuts, login startup controls, and an opt-in signed release updater.
 - Build installer and executable artifacts in Windows CI, sign tagged releases when the configured certificate is available, and publish SHA-256 checksums for both artifacts.
 - Resolve the installer executable source path from the repository workspace so Inno Setup finds the CI build output from the script directory.
