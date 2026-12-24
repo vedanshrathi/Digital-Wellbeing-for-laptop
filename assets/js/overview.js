@@ -112,7 +112,7 @@ function renderTodayApps(apps) {
     const pct = (a.enabled && a.limit_mins > 0) ? Math.min(100, a.pct) : Math.min(100, Math.round((a.seconds / maxSecs) * 100));
     const barColor = a.over_limit ? 'var(--danger)' : color;
     const limText = (a.enabled && a.limit_mins > 0) ? `lim ${fmt(a.limit_mins)}` : 'no limit';
-    return `<div class="app-row clickable" role="button" tabindex="0" data-app="${esc(a.raw_name || a.app_name)}" onclick="openAppDetail(this.dataset.app)" onkeydown="if(event.key==='Enter')this.click()">
+    return `<div class="app-row clickable" role="button" tabindex="0" data-app="${esc(a.raw_name || a.app_name)}">
       <div class="app-avatar" style="background:${color}22;color:${color}">${esc(abbr(a.app_name))}</div>
       <div class="app-meta">
         <div class="app-name-line">
@@ -128,6 +128,20 @@ function renderTodayApps(apps) {
     </div>`;
   }).join('');
 }
+
+(function bindTodayAppList() {
+  const el = document.getElementById('today-app-list');
+  if (!el) return;
+  el.addEventListener('click', (evt) => {
+    const row = evt.target.closest('.app-row.clickable[data-app]');
+    if (row) openAppDetail(row.dataset.app);
+  });
+  el.addEventListener('keydown', (evt) => {
+    if (evt.key !== 'Enter') return;
+    const row = evt.target.closest('.app-row.clickable[data-app]');
+    if (row) openAppDetail(row.dataset.app);
+  });
+})();
 
 function renderRing(apps) {
   const el = document.getElementById('ring-container');

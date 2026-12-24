@@ -66,22 +66,46 @@ function renderLimits() {
         ${(l.enabled && lim > 0) ? `<div class="limit-mini-bar"><div class="limit-mini-fill" style="width:${pct}%;background:${fillColor}"></div></div>` : ''}
       </div>
       <div class="limit-controls">
-        ${[15, 30, 60, 120].map(p => `<button class="preset-btn ${lim === p && l.enabled ? 'selected' : ''}" onclick="applyPreset(${idx},${p})">${p}</button>`).join('')}
-        <input class="limit-input" type="number" min="0" max="1440" value="${lim}" onchange="updateLimitField(${idx},'limit_mins',Number(this.value))" aria-label="Minutes limit for ${esc(l.app_name)}">
-        <select class="select" onchange="updateLimitField(${idx},'enforcement_mode',this.value)" aria-label="Enforcement mode for ${esc(l.app_name)}">
+        ${[15, 30, 60, 120].map(p => `<button type="button" class="preset-btn ${lim === p && l.enabled ? 'selected' : ''}" data-idx="${idx}" data-preset="${p}">${p}</button>`).join('')}
+        <input class="limit-input" type="number" min="0" max="1440" value="${lim}" data-idx="${idx}" data-field="limit_mins" aria-label="Minutes limit for ${esc(l.app_name)}">
+        <select class="select" data-idx="${idx}" data-field="enforcement_mode" aria-label="Enforcement mode for ${esc(l.app_name)}">
           ${[['notify','Remind me'],['wait','Make me wait'],['block','Block until midnight']].map(([v, lbl]) =>
             `<option value="${v}" ${l.enforcement_mode===v?'selected':''}>${lbl}</option>`).join('')}
         </select>
         <label class="toggle-switch" title="Enable limit">
-          <input type="checkbox" ${l.enabled ? 'checked' : ''} onchange="updateLimitField(${idx},'enabled',this.checked)">
+          <input type="checkbox" ${l.enabled ? 'checked' : ''} data-idx="${idx}" data-field="enabled">
           <span class="toggle-track"></span><span class="toggle-thumb"></span>
         </label>
-        <label><input type="checkbox" ${l.close_opt_in && l.enforcement_mode === 'block' ? 'checked' : ''} ${l.enforcement_mode !== 'block' ? 'disabled' : ''} onchange="updateLimitField(${idx},'close_opt_in',this.checked)"> Request window close</label>
-        ${l.is_new ? '' : `<button class="btn btn-danger btn-sm" data-app="${esc(l.app_id || l.app_name)}" onclick="removeLimit(this.dataset.app)" title="Delete limit">Del</button>`}
+        <label><input type="checkbox" ${l.close_opt_in && l.enforcement_mode === 'block' ? 'checked' : ''} ${l.enforcement_mode !== 'block' ? 'disabled' : ''} data-idx="${idx}" data-field="close_opt_in"> Request window close</label>
+        ${l.is_new ? '' : `<button type="button" class="btn btn-danger btn-sm" data-remove-limit="${esc(l.app_id || l.app_name)}" title="Delete limit">Del</button>`}
       </div>
     </div>`;
   }).join('');
 }
+
+(function bindLimitsListEvents() {
+  const el = document.getElementById('limits-list');
+  if (!el) return;
+  el.addEventListener('click', (evt) => {
+    const presetBtn = evt.target.closest('button[data-preset]');
+    if (presetBtn) {
+      applyPreset(Number(presetBtn.dataset.idx), Number(presetBtn.dataset.preset));
+      return;
+    }
+    const delBtn = evt.target.closest('button[data-remove-limit]');
+    if (delBtn) removeLimit(delBtn.dataset.removeLimit);
+  });
+  el.addEventListener('change', (evt) => {
+    const target = evt.target;
+    if (!target || !target.dataset || !target.dataset.field) return;
+    const idx = Number(target.dataset.idx);
+    const field = target.dataset.field;
+    const value = target.type === 'checkbox'
+      ? target.checked
+      : (field === 'limit_mins' ? Number(target.value) : target.value);
+    updateLimitField(idx, field, value);
+  });
+})();
 
 function updateLimitField(idx, field, value) {
   if (!limitApps[idx]) return;

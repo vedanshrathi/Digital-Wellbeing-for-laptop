@@ -38,6 +38,87 @@ function refreshAll() {
   if (activeSection === 'diagnostics') loadDiagnostics();
 }
 
+function bindStaticEvents() {
+  document.addEventListener('click', (evt) => {
+    const actionEl = evt.target.closest('[data-action]');
+    if (actionEl) {
+      const action = actionEl.dataset.action;
+      if (action === 'open-cmdk') openCmdk();
+      else if (action === 'toggle-theme') toggleTheme();
+      else if (action === 'quick-pause') quickPauseToggle();
+      else if (action === 'refresh') refreshAll();
+      else if (action === 'toggle-export-menu') toggleExportMenu(evt);
+      else if (action === 'export') { exportData(actionEl.dataset.export); closeExportMenu(); }
+      else if (action === 'jump-alerts') jumpToAlerts();
+      else if (action === 'cycle-insight') cycleInsight();
+      else if (action === 'apply-analytics-dates') loadAnalytics(true);
+      else if (action === 'export-analytics-csv') exportAnalyticsRange('csv');
+      else if (action === 'focus-preset') selectFocusPreset(actionEl.dataset.mode, Number(actionEl.dataset.mins));
+      else if (action === 'focus-custom') setCustomFocusDuration();
+      else if (action === 'focus-start') startTimer();
+      else if (action === 'focus-pause') pauseTimer();
+      else if (action === 'focus-stop') stopTimer(false);
+      else if (action === 'save-breaks') saveBreakSettings();
+      else if (action === 'add-schedule') addSchedule();
+      else if (action === 'save-limits') saveLimits();
+      else if (action === 'add-limit') addNewLimit();
+      else if (action === 'load-limits') loadLimits();
+      else if (action === 'save-goals') saveGoals();
+      else if (action === 'open-setup') openSetup();
+      else if (action === 'pause-mins') pauseTracking(Number(actionEl.dataset.mins));
+      else if (action === 'pause-tomorrow') pauseTrackingTomorrow();
+      else if (action === 'resume-tracking') resumeTracking();
+      else if (action === 'save-exclusions') saveExclusions();
+      else if (action === 'create-backup') createBackup();
+      else if (action === 'check-updates') checkForUpdates();
+      else if (action === 'install-update') installUpdate();
+      else if (action === 'delete-range') deleteRange();
+      else if (action === 'delete-all') deleteAllHistory();
+      else if (action === 'load-diagnostics') loadDiagnostics();
+      else if (action === 'download-diagnostics') downloadDiagnostics();
+      else if (action === 'close-modal') closeModal(actionEl.dataset.modal);
+      else if (action === 'onboard-complete') completeOnboarding(actionEl.dataset.skip === 'true');
+      else if (action === 'copy-start-cmd') copyStartCmd();
+      return;
+    }
+
+    const secEl = evt.target.closest('[data-sec]');
+    if (secEl) {
+      if (secEl.id === 'm-goal') evt.stopPropagation();
+      showSection(secEl.dataset.sec);
+    }
+  });
+
+  document.addEventListener('keydown', (evt) => {
+    if (evt.key !== 'Enter') return;
+    const target = evt.target;
+    if (!target || target.tagName === 'BUTTON' || target.tagName === 'A') return;
+    if (target.dataset && target.dataset.action === 'jump-alerts') {
+      evt.preventDefault();
+      jumpToAlerts();
+    } else if (target.dataset && target.dataset.sec) {
+      evt.preventDefault();
+      showSection(target.dataset.sec);
+    }
+  });
+
+  const bind = (id, ev, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(ev, fn);
+  };
+  bind('range-select', 'change', () => loadAnalytics(false));
+  bind('category-limit-form', 'submit', (e) => { e.preventDefault(); saveCategoryLimit(); });
+  bind('category-rule-form', 'submit', (e) => { e.preventDefault(); saveCategoryRule(); });
+  bind('sched-type', 'change', updateScheduleFields);
+  bind('limit-search', 'input', renderLimits);
+  bind('limit-sort', 'change', renderLimits);
+  bind('limit-cat-filter', 'change', renderLimits);
+  bind('startup-enabled', 'change', saveStartupPreference);
+  bind('limit-quiz-enabled', 'change', saveLimitQuizPreference);
+  bind('online-quizzes-enabled', 'change', () => saveQuizPreference('online_quizzes_enabled'));
+  bind('gemini-quiz-enabled', 'change', () => saveQuizPreference('gemini_quiz_enabled'));
+}
+
 // ── Cross-process SSE Alerts ──────────────────────────────────────────────────
 function connectEvents() {
   if (!window.EventSource) return;
@@ -54,6 +135,7 @@ function connectEvents() {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 (async function init() {
+  bindStaticEvents();
   updateNavIndicator();
   updateFocusRingUI('ready');
   if (window.location.protocol === 'file:') {

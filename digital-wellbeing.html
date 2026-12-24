@@ -33,20 +33,20 @@
     </div>
     <nav class="nav" id="sidebar-nav">
       <div class="nav-indicator" id="nav-indicator" aria-hidden="true"></div>
-      <button class="nav-item active" data-sec="overview" onclick="showSection('overview')"><span class="nav-icon" aria-hidden="true">◈</span> Overview</button>
-      <button class="nav-item" data-sec="analytics" onclick="showSection('analytics')"><span class="nav-icon" aria-hidden="true">▤</span> Analytics</button>
-      <button class="nav-item" data-sec="focus" onclick="showSection('focus')"><span class="nav-icon" aria-hidden="true">◉</span> Focus</button>
-      <button class="nav-item" data-sec="limits" onclick="showSection('limits')"><span class="nav-icon" aria-hidden="true">◎</span> Limits</button>
-      <button class="nav-item" data-sec="settings" onclick="showSection('settings')"><span class="nav-icon" aria-hidden="true">⚙</span> Settings</button>
+      <button class="nav-item active" data-sec="overview"><span class="nav-icon" aria-hidden="true">◈</span> Overview</button>
+      <button class="nav-item" data-sec="analytics"><span class="nav-icon" aria-hidden="true">▤</span> Analytics</button>
+      <button class="nav-item" data-sec="focus"><span class="nav-icon" aria-hidden="true">◉</span> Focus</button>
+      <button class="nav-item" data-sec="limits"><span class="nav-icon" aria-hidden="true">◎</span> Limits</button>
+      <button class="nav-item" data-sec="settings"><span class="nav-icon" aria-hidden="true">⚙</span> Settings</button>
     </nav>
     <div class="sidebar-footer">
-      <button class="status-pill unavailable" id="status-pill" onclick="showSection('diagnostics')" title="View system health">
+      <button class="status-pill unavailable" id="status-pill" data-sec="diagnostics" title="View system health">
         <span class="pulse" aria-hidden="true"></span>
         <span id="status-text" aria-live="polite">Checking…</span>
       </button>
       <div class="footer-actions">
-        <button class="btn btn-sm" style="flex:1;justify-content:center" onclick="openCmdk()" aria-label="Open command palette">⌘K</button>
-        <button class="btn btn-sm" style="flex:1;justify-content:center" id="theme-btn" onclick="toggleTheme()" aria-label="Toggle theme">☀ Light</button>
+        <button class="btn btn-sm" style="flex:1;justify-content:center" data-action="open-cmdk" aria-label="Open command palette">⌘K</button>
+        <button class="btn btn-sm" style="flex:1;justify-content:center" id="theme-btn" data-action="toggle-theme" aria-label="Toggle theme">☀ Light</button>
       </div>
     </div>
   </aside>
@@ -58,14 +58,14 @@
         <p id="section-date">Connecting…</p>
       </div>
       <div class="topbar-right">
-        <button class="btn btn-warn" id="pause-toggle-btn" onclick="quickPauseToggle()">Pause 15m</button>
-        <button class="btn btn-accent" onclick="showSection('focus')">Start Focus</button>
-        <button class="btn" onclick="refreshAll()" aria-label="Refresh current view" title="Refresh">↻</button>
+        <button class="btn btn-warn" id="pause-toggle-btn" data-action="quick-pause">Pause 15m</button>
+        <button class="btn btn-accent" data-sec="focus">Start Focus</button>
+        <button class="btn" data-action="refresh" aria-label="Refresh current view" title="Refresh">↻</button>
         <div class="dropdown-wrap" id="export-dropdown">
-          <button class="btn" onclick="toggleExportMenu(event)" aria-haspopup="menu" aria-expanded="false">Export ▾</button>
+          <button class="btn" data-action="toggle-export-menu" aria-haspopup="menu" aria-expanded="false">Export ▾</button>
           <div class="dropdown-menu" role="menu">
-            <button role="menuitem" onclick="exportData('csv');closeExportMenu()">Download CSV</button>
-            <button role="menuitem" onclick="exportData('json');closeExportMenu()">Download JSON</button>
+            <button role="menuitem" data-action="export" data-export="csv">Download CSV</button>
+            <button role="menuitem" data-action="export" data-export="json">Download JSON</button>
           </div>
         </div>
       </div>
@@ -78,30 +78,30 @@
       <!-- OVERVIEW -->
       <section class="section active" id="sec-overview" aria-label="Today's overview">
         <div class="metrics-row">
-          <div class="metric-card clickable reveal" style="--card-accent:var(--accent2);--stagger:0" role="button" tabindex="0" onclick="showSection('analytics')" onkeydown="if(event.key==='Enter')showSection('analytics')">
+          <div class="metric-card clickable reveal" style="--card-accent:var(--accent2);--stagger:0" role="button" tabindex="0" data-sec="analytics">
             <div class="metric-label">Screen Time <span class="metric-hint">Analytics →</span></div>
             <div class="metric-value" id="m-total">—</div>
-            <div class="metric-change" id="m-goal" onclick="event.stopPropagation();showSection('settings')" title="Click to edit goal">Goal: —</div>
+            <div class="metric-change" id="m-goal" data-sec="settings" title="Click to edit goal">Goal: —</div>
             <div class="goal-track"><div class="goal-fill" id="m-goal-fill"></div></div>
           </div>
-          <div class="metric-card clickable reveal" style="--card-accent:var(--accent);--stagger:1" role="button" tabindex="0" onclick="showSection('focus')" onkeydown="if(event.key==='Enter')showSection('focus')">
+          <div class="metric-card clickable reveal" style="--card-accent:var(--accent);--stagger:1" role="button" tabindex="0" data-sec="focus">
             <div class="metric-label">Focus Time <span class="metric-hint">Focus →</span></div>
             <div class="metric-value" id="m-focus">—</div>
             <div class="metric-change" id="m-streak">Streak: —</div>
           </div>
-          <div class="metric-card clickable reveal" style="--card-accent:var(--danger);--stagger:2" role="button" tabindex="0" onclick="showSection('limits')" onkeydown="if(event.key==='Enter')showSection('limits')">
+          <div class="metric-card clickable reveal" style="--card-accent:var(--danger);--stagger:2" role="button" tabindex="0" data-sec="limits">
             <div class="metric-label">Limits Exceeded <span class="metric-hint">Limits →</span></div>
             <div class="metric-value" id="m-exceeded">—</div>
             <div class="metric-change" id="m-exceeded-apps">—</div>
           </div>
-          <div class="metric-card clickable reveal" style="--card-accent:var(--purple);--stagger:3" role="button" tabindex="0" onclick="jumpToAlerts()" onkeydown="if(event.key==='Enter')jumpToAlerts()">
+          <div class="metric-card clickable reveal" style="--card-accent:var(--purple);--stagger:3" role="button" tabindex="0" data-action="jump-alerts">
             <div class="metric-label">Alerts Fired <span class="metric-hint">Jump ↓</span></div>
             <div class="metric-value" id="m-alerts">—</div>
             <div class="metric-change" id="m-appcount">— apps used</div>
           </div>
         </div>
 
-        <button class="insight-banner reveal" style="--stagger:4" id="overview-insight" onclick="cycleInsight()" title="Click for next insight">Loading recent insights…</button>
+        <button class="insight-banner reveal" style="--stagger:4" id="overview-insight" data-action="cycle-insight" title="Click for next insight">Loading recent insights…</button>
 
         <div class="grid3">
           <div class="card reveal" style="--stagger:5">
@@ -131,15 +131,15 @@
       <section class="section" id="sec-analytics" aria-label="Analytics and heatmap">
         <div class="controls-bar">
           <label for="range-select" class="kv-key">Range:</label>
-          <select class="select" id="range-select" onchange="loadAnalytics(false)">
+          <select class="select" id="range-select">
             <option value="7">Last 7 days</option>
             <option value="30">Last 30 days</option>
             <option value="90">Last 90 days</option>
           </select>
           <input class="input input-mono" type="date" id="analytics-start" aria-label="Custom start date">
           <input class="input input-mono" type="date" id="analytics-end" aria-label="Custom end date">
-          <button class="btn btn-sm" onclick="loadAnalytics(true)">Apply Dates</button>
-          <button class="btn btn-sm" onclick="exportAnalyticsRange('csv')">Export Range CSV</button>
+          <button class="btn btn-sm" data-action="apply-analytics-dates">Apply Dates</button>
+          <button class="btn btn-sm" data-action="export-analytics-csv">Export Range CSV</button>
         </div>
 
         <div class="week-stat-grid">
@@ -176,14 +176,14 @@
         <div class="card">
           <div class="card-header"><span class="card-title">Category settings</span><span class="card-badge">Local only</span></div>
           <p class="alert-time">Category budgets show today's usage. App categories set individually take priority over matching rules. Longer matching rules take priority.</p>
-          <form class="controls-bar" onsubmit="event.preventDefault(); saveCategoryLimit()">
+          <form class="controls-bar" id="category-limit-form">
             <input class="input" id="category-limit-name" placeholder="Category name" aria-label="Category budget name" maxlength="40" required>
             <select class="select" id="category-limit-level" aria-label="Category limit action"><option value="notify">Remind me</option><option value="wait">Make me wait</option><option value="block">Block until midnight</option></select>
             <input class="input input-mono" id="category-limit-mins" type="number" min="1" max="1440" value="60" aria-label="Daily category budget in minutes" required>
             <button class="btn btn-accent btn-sm" type="submit">Save budget</button>
           </form>
           <div id="category-limits-list"></div>
-          <form class="controls-bar" style="margin-top:16px" onsubmit="event.preventDefault(); saveCategoryRule()">
+          <form class="controls-bar" id="category-rule-form" style="margin-top:16px">
             <input class="input" id="category-rule-pattern" placeholder="App name contains" aria-label="App name pattern" maxlength="120" required>
             <input class="input" id="category-rule-name" placeholder="Category name" aria-label="Rule category" maxlength="40" required>
             <button class="btn btn-accent btn-sm" type="submit">Save rule</button>
@@ -198,15 +198,15 @@
           <div class="card">
             <div class="card-header"><span class="card-title">Focus Timer</span><span class="card-badge" id="focus-state-badge">Ready</span></div>
             <div class="controls-bar" style="justify-content:center">
-              <button class="btn btn-sm" onclick="selectFocusPreset('pomodoro', 25)">Pomodoro 25m</button>
-              <button class="btn btn-sm" onclick="selectFocusPreset('deep_work', 50)">Deep Work 50m</button>
-              <button class="btn btn-sm" onclick="selectFocusPreset('short_break', 5)">Short Break 5m</button>
-              <button class="btn btn-sm" onclick="selectFocusPreset('long_break', 15)">Long Break 15m</button>
+              <button class="btn btn-sm" data-action="focus-preset" data-mode="pomodoro" data-mins="25">Pomodoro 25m</button>
+              <button class="btn btn-sm" data-action="focus-preset" data-mode="deep_work" data-mins="50">Deep Work 50m</button>
+              <button class="btn btn-sm" data-action="focus-preset" data-mode="short_break" data-mins="5">Short Break 5m</button>
+              <button class="btn btn-sm" data-action="focus-preset" data-mode="long_break" data-mins="15">Long Break 15m</button>
             </div>
             <div class="controls-bar" style="justify-content:center">
               <label for="focus-custom-mins">Custom minutes</label>
               <input class="input" id="focus-custom-mins" type="number" min="1" max="240" step="1" value="45" style="width:80px">
-              <button class="btn btn-sm" onclick="setCustomFocusDuration()">Set duration</button>
+              <button class="btn btn-sm" data-action="focus-custom">Set duration</button>
             </div>
             <div class="controls-bar" style="justify-content:center">
               <input class="input" id="focus-label" placeholder="Optional label (e.g. Study, Coding)" style="width:240px" maxlength="80">
@@ -223,9 +223,9 @@
               </div>
             </div>
             <div class="timer-controls">
-              <button class="btn btn-accent" id="timer-start-btn" onclick="startTimer()">Start</button>
-              <button class="btn" id="timer-pause-btn" onclick="pauseTimer()" disabled>Pause</button>
-              <button class="btn btn-danger" id="timer-stop-btn" onclick="stopTimer(false)" disabled>End</button>
+              <button class="btn btn-accent" id="timer-start-btn" data-action="focus-start">Start</button>
+              <button class="btn" id="timer-pause-btn" data-action="focus-pause" disabled>Pause</button>
+              <button class="btn btn-danger" id="timer-stop-btn" data-action="focus-stop" disabled>End</button>
             </div>
             <div style="text-align:center;margin-top:12px">
               <label style="font-size:11px;font-family:var(--mono);color:var(--text2);cursor:pointer;display:inline-flex;align-items:center;gap:6px">
@@ -264,14 +264,14 @@
               <input class="input" id="focus-distractors" placeholder="e.g. discord, spotify" style="width:180px">
             </div>
             <p class="alert-time">During work sessions, listed apps trigger gentle reminders. Protected apps are always exempt.</p>
-            <div style="margin-top:12px"><button class="btn btn-accent btn-sm" onclick="saveBreakSettings()">Save Focus &amp; Break Settings</button></div>
+            <div style="margin-top:12px"><button class="btn btn-accent btn-sm" data-action="save-breaks">Save Focus &amp; Break Settings</button></div>
           </div>
 
           <div class="card">
             <div class="card-header"><span class="card-title">Schedules &amp; Quiet Hours</span><span class="card-badge">Auto-active</span></div>
             <div class="controls-bar">
               <input class="input" id="sched-name" placeholder="Name (e.g. Weekend Chrome)" style="flex:1;min-width:130px">
-              <select class="select" id="sched-type" aria-label="Schedule type" onchange="updateScheduleFields()">
+              <select class="select" id="sched-type" aria-label="Schedule type">
                 <option value="work_focus">Work focus</option>
                 <option value="break">Break</option>
                 <option value="wind_down">Wind-down</option>
@@ -283,7 +283,7 @@
               <input class="input input-mono" id="sched-start" type="time" value="09:00" aria-label="Schedule start time">
               <input class="input input-mono" id="sched-end" type="time" value="12:00" aria-label="Schedule end time">
               <input class="input input-mono" id="sched-days" value="mon,tue,wed,thu,fri" style="width:140px" aria-label="Days of week">
-              <button class="btn btn-accent btn-sm" onclick="addSchedule()">Add</button>
+              <button class="btn btn-accent btn-sm" data-action="add-schedule">Add</button>
             </div>
             <div class="controls-bar" id="sched-limit-fields" hidden>
               <input class="input" id="sched-app" placeholder="App process name" aria-label="Scheduled app name">
@@ -308,16 +308,16 @@
           <p class="alert-time" id="emergency-uses">Emergency exits today: 0</p>
           <div class="unsaved-bar" id="unsaved-bar">
             <span>You have unsaved limit changes.</span>
-            <button class="btn btn-accent btn-sm" onclick="saveLimits()">Save Now</button>
+            <button class="btn btn-accent btn-sm" data-action="save-limits">Save Now</button>
           </div>
 
           <div class="controls-bar">
-            <input class="input" id="limit-search" placeholder="Search apps…" oninput="renderLimits()" style="min-width:170px">
-            <select class="select" id="limit-sort" onchange="renderLimits()">
+            <input class="input" id="limit-search" placeholder="Search apps…" style="min-width:170px">
+            <select class="select" id="limit-sort">
               <option value="usage">Sort: Usage</option>
               <option value="name">Sort: Name</option>
             </select>
-            <select class="select" id="limit-cat-filter" onchange="renderLimits()">
+            <select class="select" id="limit-cat-filter">
               <option value="">All categories</option>
             </select>
           </div>
@@ -330,14 +330,14 @@
               <option value="wait">Make me wait</option>
               <option value="block">Block until midnight</option>
             </select>
-            <button class="btn btn-accent btn-sm" onclick="addNewLimit()">Add Limit</button>
+            <button class="btn btn-accent btn-sm" data-action="add-limit">Add Limit</button>
           </div>
 
           <div id="limits-list"><div class="empty-state">Loading…</div></div>
 
           <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
-            <button class="btn btn-accent" onclick="saveLimits()">Save All Limits</button>
-            <button class="btn" onclick="loadLimits()">Reload</button>
+            <button class="btn btn-accent" data-action="save-limits">Save All Limits</button>
+            <button class="btn" data-action="load-limits">Reload</button>
           </div>
         </div>
       </section>
@@ -356,16 +356,16 @@
               <input class="input input-mono" id="goal-focus" type="number" min="0" max="1440" style="width:90px">
             </div>
             <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn btn-accent btn-sm" onclick="saveGoals()">Save Goals</button>
-              <button class="btn btn-sm" onclick="showSection('diagnostics')">View Diagnostics →</button>
-              <button class="btn btn-sm" onclick="toggleTheme()">Toggle appearance</button>
-              <button class="btn btn-sm" onclick="openSetup()">Review setup</button>
+              <button class="btn btn-accent btn-sm" data-action="save-goals">Save Goals</button>
+              <button class="btn btn-sm" data-sec="diagnostics">View Diagnostics →</button>
+              <button class="btn btn-sm" data-action="toggle-theme">Toggle appearance</button>
+              <button class="btn btn-sm" data-action="open-setup">Review setup</button>
             </div>
             <div class="card-header" style="margin-top:20px"><span class="card-title">Windows startup</span></div>
             <div id="startup-setting" hidden>
               <label class="kv-row" for="startup-enabled">
                 <span><span class="kv-key">Start when I sign in</span><br><span class="alert-time">For this Windows account only.</span></span>
-                <input type="checkbox" id="startup-enabled" onchange="saveStartupPreference()">
+                <input type="checkbox" id="startup-enabled">
               </label>
               <div id="startup-status" class="alert-time" aria-live="polite"></div>
             </div>
@@ -373,16 +373,16 @@
 
             <div class="card-header" style="margin-top:20px"><span class="card-title">Limit window</span></div>
             <label class="kv-row" for="limit-quiz-enabled"><span>Offer a three-question offline quiz in limit windows</span>
-              <input type="checkbox" id="limit-quiz-enabled" onchange="saveLimitQuizPreference()"></label>
+              <input type="checkbox" id="limit-quiz-enabled"></label>
             <div class="card-header" style="margin-top:20px"><span class="card-title">Quiz privacy</span></div>
             <label class="kv-row" for="online-quizzes-enabled">
               <span><span class="kv-key">Use online quiz questions</span><br><span class="alert-time">Off by default. When on, checks Google News and downloads headlines only after you start a quiz.</span></span>
-              <input type="checkbox" id="online-quizzes-enabled" onchange="saveQuizPreference('online_quizzes_enabled')">
+              <input type="checkbox" id="online-quizzes-enabled">
             </label>
             <div id="gemini-quiz-row" hidden>
               <label class="kv-row" for="gemini-quiz-enabled">
                 <span><span class="kv-key">Use Gemini to write quiz questions</span><br><span class="alert-time">Requires your Gemini API key and online questions. Sends fetched headlines to Google Gemini.</span></span>
-                <input type="checkbox" id="gemini-quiz-enabled" onchange="saveQuizPreference('gemini_quiz_enabled')">
+                <input type="checkbox" id="gemini-quiz-enabled">
               </label>
             </div>
             <div id="quiz-preference-status" class="alert-time" aria-live="polite"></div>
@@ -390,16 +390,16 @@
             <div class="card-header" style="margin-top:20px"><span class="card-title">Pause Tracking</span></div>
             <p class="alert-time">Pausing history keeps active limit counters running. Excluding a limited app takes effect tomorrow.</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn btn-sm" onclick="pauseTracking(15)">Pause 15m</button>
-              <button class="btn btn-sm" onclick="pauseTracking(60)">Pause 1h</button>
-              <button class="btn btn-sm" onclick="pauseTrackingTomorrow()">Until Tomorrow</button>
-              <button class="btn btn-accent btn-sm" onclick="resumeTracking()">Resume</button>
+              <button class="btn btn-sm" data-action="pause-mins" data-mins="15">Pause 15m</button>
+              <button class="btn btn-sm" data-action="pause-mins" data-mins="60">Pause 1h</button>
+              <button class="btn btn-sm" data-action="pause-tomorrow">Until Tomorrow</button>
+              <button class="btn btn-accent btn-sm" data-action="resume-tracking">Resume</button>
             </div>
 
             <div class="card-header" style="margin-top:20px"><span class="card-title">Excluded Apps (comma-separated)</span></div>
             <div style="display:flex;gap:8px">
               <input class="input" id="excluded-input" placeholder="e.g. keepass, 1password" style="flex:1">
-              <button class="btn btn-sm" onclick="saveExclusions()">Save</button>
+              <button class="btn btn-sm" data-action="save-exclusions">Save</button>
             </div>
           </div>
 
@@ -409,27 +409,27 @@
 
             <div class="card-header" style="margin-top:18px"><span class="card-title">Data Controls</span></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-              <button class="btn btn-sm" onclick="createBackup()">Create DB Backup</button>
+              <button class="btn btn-sm" data-action="create-backup">Create DB Backup</button>
               <a class="btn btn-sm" href="/api/privacy/export" download>Full Data Export (JSON)</a>
-              <button class="btn btn-sm" onclick="exportData('csv')">Export Today CSV</button>
-              <button class="btn btn-sm" onclick="exportData('json')">Export Today JSON</button>
+              <button class="btn btn-sm" data-action="export" data-export="csv">Export Today CSV</button>
+              <button class="btn btn-sm" data-action="export" data-export="json">Export Today JSON</button>
             </div>
             <p class="alert-time">Backups contain your full database. Store downloaded copies securely. Deleting history leaves existing backups unchanged.</p>
             <div id="backup-list"><div class="empty-state">Loading backups…</div></div>
             <div class="card-header" style="margin-top:18px"><span class="card-title">App updates</span></div>
             <div class="controls-bar">
-              <button class="btn btn-sm" id="update-check-btn" onclick="checkForUpdates()">Check for updates</button>
-              <button class="btn btn-accent btn-sm" id="update-install-btn" onclick="installUpdate()" hidden>Install update</button>
+              <button class="btn btn-sm" id="update-check-btn" data-action="check-updates">Check for updates</button>
+              <button class="btn btn-accent btn-sm" id="update-install-btn" data-action="install-update" hidden>Install update</button>
             </div>
             <div id="update-status" class="alert-time" aria-live="polite">Checks GitHub Releases when requested.</div>
             <p class="alert-time">To restore, stop Digital Wellbeing and run the offline restore command described in the project README.</p>
             <div class="controls-bar">
               <input class="input input-mono" type="date" id="del-start" aria-label="Delete start date">
               <input class="input input-mono" type="date" id="del-end" aria-label="Delete end date">
-              <button class="btn btn-warn btn-sm" onclick="deleteRange()">Delete Range</button>
+              <button class="btn btn-warn btn-sm" data-action="delete-range">Delete Range</button>
             </div>
             <p class="alert-time">History deletion keeps today's app and time counters needed for active limits until midnight. Settings and local emergency-exit records are retained. Existing backups stay unchanged.</p>
-            <button class="btn btn-danger btn-sm" onclick="deleteAllHistory()">Delete All History…</button>
+            <button class="btn btn-danger btn-sm" data-action="delete-all">Delete All History…</button>
           </div>
         </div>
       </section>
@@ -440,8 +440,8 @@
           <div class="card-header"><span class="card-title">System Health &amp; Diagnostics</span><span class="card-badge" id="diag-version">—</span></div>
           <div id="diag-body"></div>
           <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-sm" onclick="loadDiagnostics()">Re-check Health</button>
-            <button class="btn btn-accent btn-sm" onclick="downloadDiagnostics()">Download Redacted Bundle</button>
+            <button class="btn btn-sm" data-action="load-diagnostics">Re-check Health</button>
+            <button class="btn btn-accent btn-sm" data-action="download-diagnostics">Download Redacted Bundle</button>
           </div>
         </div>
       </section>
@@ -450,12 +450,12 @@
 </div>
 
 <nav class="mobile-nav" aria-label="Mobile navigation">
-  <button class="active" data-sec="overview" onclick="showSection('overview')">Today</button>
-  <button data-sec="analytics" onclick="showSection('analytics')">Stats</button>
-  <button data-sec="focus" onclick="showSection('focus')">Focus</button>
-  <button data-sec="limits" onclick="showSection('limits')">Limits</button>
-  <button data-sec="settings" onclick="showSection('settings')">Settings</button>
-  <button data-sec="diagnostics" onclick="showSection('diagnostics')">Health</button>
+  <button class="active" data-sec="overview">Today</button>
+  <button data-sec="analytics">Stats</button>
+  <button data-sec="focus">Focus</button>
+  <button data-sec="limits">Limits</button>
+  <button data-sec="settings">Settings</button>
+  <button data-sec="diagnostics">Health</button>
 </nav>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -465,7 +465,7 @@
   <div class="modal">
     <div class="modal-header">
       <h2 id="app-modal-title">App Details</h2>
-      <button class="btn btn-sm" onclick="closeModal('app-modal')">Close</button>
+      <button class="btn btn-sm" data-action="close-modal" data-modal="app-modal">Close</button>
     </div>
     <div id="app-modal-body"></div>
   </div>
@@ -496,8 +496,8 @@
       </select>
     </div>
     <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
-      <button class="btn" onclick="completeOnboarding(true)">Skip</button>
-      <button class="btn btn-accent" onclick="completeOnboarding(false)">Save &amp; Start</button>
+      <button class="btn" data-action="onboard-complete" data-skip="true">Skip</button>
+      <button class="btn btn-accent" data-action="onboard-complete" data-skip="false">Save &amp; Start</button>
     </div>
   </div>
 </div>
@@ -522,7 +522,7 @@
         <h2 id="quiz-modal-title">Extend App Limit</h2>
         <div id="quiz-subtitle" style="font-size:12px;color:var(--text2);margin-top:2px"></div>
       </div>
-      <button class="btn btn-sm" onclick="closeModal('quiz-modal')">Close</button>
+      <button class="btn btn-sm" data-action="close-modal" data-modal="quiz-modal">Close</button>
     </div>
     <div id="quiz-modal-body"></div>
   </div>

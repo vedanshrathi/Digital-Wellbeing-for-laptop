@@ -39,14 +39,14 @@ function showOfflineBanner(isFileProtocol) {
   if (isFileProtocol) {
     el.innerHTML = `<span>Opened directly as a local file. Start the service and open <code>http://127.0.0.1:5000</code> for live data.</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-sm" onclick="copyStartCmd()">Copy Command</button>
+        <button class="btn btn-sm" type="button" data-action="copy-start-cmd">Copy Command</button>
         <a class="btn btn-accent btn-sm" href="http://127.0.0.1:5000" style="text-decoration:none">Open Live App →</a>
       </div>`;
   } else {
     el.innerHTML = `<span>Local API is offline. Run <code>python api.py</code> or <code>python wellbeing_service.py start</code>.</span>
       <div style="display:flex;gap:8px">
-        <button class="btn btn-sm" onclick="copyStartCmd()">Copy Command</button>
-        <button class="btn btn-accent btn-sm" onclick="refreshAll()">Retry</button>
+        <button class="btn btn-sm" type="button" data-action="copy-start-cmd">Copy Command</button>
+        <button class="btn btn-accent btn-sm" type="button" data-action="refresh">Retry</button>
       </div>`;
   }
 }

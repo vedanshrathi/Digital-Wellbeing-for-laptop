@@ -266,11 +266,25 @@ function renderSchedules(schedules) {
       <div class="alert-time">${esc(s.days_of_week)} · ${esc(s.start_time)}–${esc(s.end_time)}${s.app_id ? ` · ${esc(s.app_id)}: ${s.limit_mins ?? 0} min · ${esc(s.level || 'notify')}` : ''}</div>
     </div>
     <div style="display:flex;gap:6px;align-items:center">
-      <button class="btn btn-sm" onclick="toggleSched(${s.id}, ${!s.enabled})">${s.enabled ? 'On' : 'Off'}</button>
-      <button class="btn btn-danger btn-sm" onclick="deleteSched(${s.id})">Del</button>
+      <button type="button" class="btn btn-sm" data-toggle-sched="${s.id}" data-enabled="${!s.enabled}">${s.enabled ? 'On' : 'Off'}</button>
+      <button type="button" class="btn btn-danger btn-sm" data-delete-sched="${s.id}">Del</button>
     </div>
   </div>`).join('');
 }
+
+(function bindSchedulesListEvents() {
+  const el = document.getElementById('schedules-list');
+  if (!el) return;
+  el.addEventListener('click', (evt) => {
+    const toggleBtn = evt.target.closest('button[data-toggle-sched]');
+    if (toggleBtn) {
+      toggleSched(Number(toggleBtn.dataset.toggleSched), toggleBtn.dataset.enabled === 'true');
+      return;
+    }
+    const delBtn = evt.target.closest('button[data-delete-sched]');
+    if (delBtn) deleteSched(Number(delBtn.dataset.deleteSched));
+  });
+})();
 
 function updateScheduleFields() {
   const type = document.getElementById('sched-type').value;

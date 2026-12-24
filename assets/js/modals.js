@@ -64,7 +64,7 @@ async function openAppDetail(appName) {
       </div>
       <div class="mini-bar-wrap"><canvas id="app-detail-chart"></canvas></div>
       <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
-        <button class="btn btn-accent btn-sm" data-app="${esc(appName)}" onclick="saveAppMetadata(this.dataset.app)">Save Changes</button>
+        <button type="button" class="btn btn-accent btn-sm" data-save-app="${esc(appName)}">Save Changes</button>
       </div>
     `;
     openModal('app-modal');
@@ -204,21 +204,21 @@ function renderQuizSetup() {
   const topicHtml = online ? `
     <div class="quiz-label">Choose Current Affairs Topic</div>
     <div class="quiz-chips">
-      ${topics.map(t => `<button type="button" class="quiz-chip ${quizState.selectedTopic === t.id ? 'active' : ''}" onclick="setQuizTopic('${esc(t.id)}')">${esc(t.label)}</button>`).join('')}
+      ${topics.map(t => `<button type="button" class="quiz-chip ${quizState.selectedTopic === t.id ? 'active' : ''}" data-quiz-topic="${esc(t.id)}">${esc(t.label)}</button>`).join('')}
     </div>
     ${quizState.selectedTopic === 'country' ? `
       <div class="quiz-label">Select or Enter Country</div>
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
-        <select class="select" onchange="setQuizCountry(this.value)">
+        <select class="select" id="quiz-country-select">
           ${countries.map(c => `<option value="${esc(c)}" ${quizState.selectedCountry === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
         </select>
-        <input class="input" id="quiz-country-input" placeholder="Or type country name" value="${esc(quizState.selectedCountry)}" oninput="quizState.selectedCountry=this.value.trim()" style="flex:1;min-width:140px">
+        <input class="input" id="quiz-country-input" placeholder="Or type country name" value="${esc(quizState.selectedCountry)}" style="flex:1;min-width:140px">
       </div>` : ''}
   ` : `
     <div class="quiz-label">BODMAS Math Difficulty</div>
     <div class="quiz-chips">
       ${[['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']].map(([id, lbl]) =>
-        `<button type="button" class="quiz-chip ${quizState.difficulty === id ? 'active' : ''}" onclick="setQuizDifficulty('${id}')">${lbl}</button>`
+        `<button type="button" class="quiz-chip ${quizState.difficulty === id ? 'active' : ''}" data-quiz-diff="${id}">${lbl}</button>`
       ).join('')}
     </div>
     <p style="font-size:12px;color:var(--text2);margin-top:8px">Online questions are off. This quiz stays on your device and uses ${qCount} integer BODMAS questions (Brackets, Orders, Division, Multiplication, Addition, Subtraction). Turn them on in Settings if you want current-affairs questions.</p>
@@ -227,16 +227,16 @@ function renderQuizSetup() {
   document.getElementById('quiz-modal-body').innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       ${pillHtml}
-      <button type="button" class="btn btn-sm" onclick="openQuizModal(quizState.appName)">Reload options</button>
+      <button type="button" class="btn btn-sm" data-quiz-action="reload">Reload options</button>
     </div>
     ${topicHtml}
     <div class="quiz-label">Extra Time Requested</div>
     <div class="quiz-chips">
-      ${extraOpts.map(m => `<button type="button" class="quiz-chip ${quizState.extraMins === m ? 'active' : ''}" onclick="setQuizExtra(${m})">+${m} min</button>`).join('')}
+      ${extraOpts.map(m => `<button type="button" class="quiz-chip ${quizState.extraMins === m ? 'active' : ''}" data-quiz-extra="${m}">+${m} min</button>`).join('')}
     </div>
     <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:8px">
-      <button type="button" class="btn" onclick="closeModal('quiz-modal')">Cancel</button>
-      <button type="button" class="btn btn-accent" onclick="startQuizAttempt()">Start ${qCount}-Question Quiz</button>
+      <button type="button" class="btn" data-action="close-modal" data-modal="quiz-modal">Cancel</button>
+      <button type="button" class="btn btn-accent" data-quiz-action="start">Start ${qCount}-Question Quiz</button>
     </div>
   `;
 }
@@ -283,13 +283,13 @@ function renderQuizRunner() {
   document.getElementById('quiz-modal-body').innerHTML = `
     <div class="quiz-progress-track"><div class="quiz-progress-fill" style="width:${pct}%"></div></div>
     <div class="quiz-dots">
-      ${a.questions.map((_q, i) => `<button type="button" class="quiz-dot ${quizState.answers[i] !== null ? 'answered' : ''} ${i === idx ? 'current' : ''}" onclick="jumpQuizQ(${i})">${i + 1}</button>`).join('')}
+      ${a.questions.map((_q, i) => `<button type="button" class="quiz-dot ${quizState.answers[i] !== null ? 'answered' : ''} ${i === idx ? 'current' : ''}" data-quiz-jump="${i}">${i + 1}</button>`).join('')}
     </div>
     <div class="quiz-question-card">
       <div class="quiz-question-text">${esc(q.question)}</div>
       <div class="quiz-options">
         ${q.options.map((opt, oi) => `
-          <button type="button" class="quiz-option ${quizState.answers[idx] === oi ? 'selected' : ''}" onclick="selectQuizAnswer(${idx}, ${oi})">
+          <button type="button" class="quiz-option ${quizState.answers[idx] === oi ? 'selected' : ''}" data-quiz-q="${idx}" data-quiz-opt="${oi}">
             <span class="quiz-opt-key">${letters[oi]}</span>
             <span>${esc(opt)}</span>
           </button>`).join('')}
@@ -298,10 +298,10 @@ function renderQuizRunner() {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <span style="font-size:11px;font-family:var(--mono);color:var(--text3)">Answered ${answeredCount}/${a.total_questions} · Keys 1–4</span>
       <div style="display:flex;gap:8px">
-        <button type="button" class="btn btn-sm" onclick="jumpQuizQ(${Math.max(0, idx - 1)})" ${idx === 0 ? 'disabled' : ''}>← Prev</button>
+        <button type="button" class="btn btn-sm" data-quiz-jump="${Math.max(0, idx - 1)}" ${idx === 0 ? 'disabled' : ''}>← Prev</button>
         ${idx < a.total_questions - 1
-          ? `<button type="button" class="btn btn-accent btn-sm" onclick="jumpQuizQ(${idx + 1})">Next →</button>`
-          : `<button type="button" class="btn btn-accent btn-sm" onclick="submitQuizAttempt()" ${answeredCount < a.total_questions ? 'disabled' : ''}>Submit Answers</button>`}
+          ? `<button type="button" class="btn btn-accent btn-sm" data-quiz-jump="${idx + 1}">Next →</button>`
+          : `<button type="button" class="btn btn-accent btn-sm" data-quiz-action="submit" ${answeredCount < a.total_questions ? 'disabled' : ''}>Submit Answers</button>`}
       </div>
     </div>
   `;
@@ -368,13 +368,44 @@ function renderQuizResult(res) {
     </div>
     <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px">
       ${res.passed
-        ? `<button type="button" class="btn btn-accent" onclick="closeModal('quiz-modal')">Done</button>`
-        : `<button type="button" class="btn" onclick="closeModal('quiz-modal')">Close</button>
-           <button type="button" class="btn btn-accent" onclick="openQuizModal(quizState.appName)">Retry with 10 New Questions</button>`}
+        ? `<button type="button" class="btn btn-accent" data-action="close-modal" data-modal="quiz-modal">Done</button>`
+        : `<button type="button" class="btn" data-action="close-modal" data-modal="quiz-modal">Close</button>
+           <button type="button" class="btn btn-accent" data-quiz-action="reload">Retry with 10 New Questions</button>`}
     </div>
   `;
   quizState.attempt = null;
 }
+
+(function bindModalBodyEvents() {
+  const appBody = document.getElementById('app-modal-body');
+  if (appBody) {
+    appBody.addEventListener('click', (evt) => {
+      const btn = evt.target.closest('button[data-save-app]');
+      if (btn) saveAppMetadata(btn.dataset.saveApp);
+    });
+  }
+  const quizBody = document.getElementById('quiz-modal-body');
+  if (quizBody) {
+    quizBody.addEventListener('click', (evt) => {
+      const btn = evt.target.closest('button');
+      if (!btn) return;
+      if (btn.dataset.quizTopic) { setQuizTopic(btn.dataset.quizTopic); return; }
+      if (btn.dataset.quizDiff) { setQuizDifficulty(btn.dataset.quizDiff); return; }
+      if (btn.dataset.quizExtra) { setQuizExtra(Number(btn.dataset.quizExtra)); return; }
+      if (btn.dataset.quizJump !== undefined) { jumpQuizQ(Number(btn.dataset.quizJump)); return; }
+      if (btn.dataset.quizQ !== undefined) { selectQuizAnswer(Number(btn.dataset.quizQ), Number(btn.dataset.quizOpt)); return; }
+      if (btn.dataset.quizAction === 'reload') { openQuizModal(quizState.appName); return; }
+      if (btn.dataset.quizAction === 'start') { startQuizAttempt(); return; }
+      if (btn.dataset.quizAction === 'submit') submitQuizAttempt();
+    });
+    quizBody.addEventListener('change', (evt) => {
+      if (evt.target && evt.target.id === 'quiz-country-select') setQuizCountry(evt.target.value);
+    });
+    quizBody.addEventListener('input', (evt) => {
+      if (evt.target && evt.target.id === 'quiz-country-input') quizState.selectedCountry = evt.target.value.trim();
+    });
+  }
+})();
 
 // ── Command Palette (Ctrl+K / Cmd+K) ─────────────────────────────────────────
 let cmdkIndex = 0;
