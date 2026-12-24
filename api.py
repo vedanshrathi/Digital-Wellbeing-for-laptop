@@ -102,6 +102,17 @@ def protect_limits(fn):
 BACKUP_NAME = re.compile(r"wellbeing-backup-\d{8}-\d{6}(?:-[0-9a-f]{32})?\.db\Z")
 
 
+def _limits_warning() -> str | None:
+    """Read the supervisor's failed state, which is newer than the heartbeat."""
+    try:
+        state = json.loads((RUNTIME_DIR / "service-state.json").read_text(encoding="utf-8"))
+        if state.get("services", {}).get("tracker", {}).get("status") == "failed":
+            return "Limits are not being enforced. Restart Digital Wellbeing and check Diagnostics."
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
 def _backup_path(filename: str) -> Path:
     root = (RUNTIME_DIR / "backups").resolve()
     path = root / filename
@@ -305,6 +316,8 @@ def create_app(
                 "paused_until": trk["paused_until"],
                 "database": db_status,
                 "version": cfg.app.version,
+                "limits_warning": _limits_warning(),
+                "emergency_uses_today": limit_policy.emergency_uses_today(),
             }
         )
 

@@ -64,6 +64,14 @@ class PendingGracefulClose:
 _pending_graceful_close: PendingGracefulClose | None = None
 
 
+def ensure_limit_overlay(process, retry_at: float, now: float, command: list[str]):
+    """Restart a crashed overlay while a limit is active, with a retry delay."""
+    if (process is None or process.poll() is not None) and now >= retry_at:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        return subprocess.Popen(command, creationflags=flags), now + 5
+    return process, retry_at
+
+
 # ── Active Window Detection (platform-specific) ───────────────────────────────
 
 
@@ -473,17 +481,15 @@ def run() -> None:
                                "level": decision["level"], "hwnd": active.hwnd,
                                "app": app_display, "parent": my_pid, "updated": time.time()}
             db.set_runtime_state("limit_overlay_request", json.dumps(overlay_request))
-            if (overlay is None or overlay.poll() is not None) and now_mono >= overlay_retry:
-                command = [sys.executable, "run-overlay"] if getattr(sys, "frozen", False) else [
-                    sys.executable, str(Path(__file__).with_name("limit_overlay.py"))]
-                try:
-                    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-                    overlay = subprocess.Popen(command, creationflags=flags)
-                except OSError:
-                    log.exception("Could not open the limit window")
-                    notify(app_display, "warn", "Limit reached", "The limit window could not open.",
-                           send_os=cfg.notifications.enabled)
+            command = [sys.executable, "run-overlay"] if getattr(sys, "frozen", False) else [
+                sys.executable, str(Path(__file__).with_name("limit_overlay.py"))]
+            try:
+                overlay, overlay_retry = ensure_limit_overlay(overlay, overlay_retry, now_mono, command)
+            except OSError:
                 overlay_retry = now_mono + 5
+                log.exception("Could not open the limit window")
+                notify(app_display, "warn", "Limit reached", "The limit window could not open.",
+                       send_os=cfg.notifications.enabled)
             if decision["level"] == "block" and decision["close_opt_in"] and active.pid:
                 target = (active.pid, active.hwnd)
                 if close_target != target:

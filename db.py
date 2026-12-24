@@ -39,7 +39,7 @@ from config import (
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH: Path = resolve_db_path()
-LATEST_SCHEMA_VERSION = 6
+LATEST_SCHEMA_VERSION = 7
 _shared_connection: ContextVar[sqlite3.Connection | None] = ContextVar("shared_connection", default=None)
 
 
@@ -417,7 +417,7 @@ def _migrate_v6(con: sqlite3.Connection) -> None:
                     "(SELECT enforcement_mode FROM limits WHERE app_id=schedules.app_id),'notify')")
     con.execute("UPDATE limits SET close_opt_in=1 WHERE enforcement_mode='graceful_close'")
     for old, new in (("gentle_reminder", "notify"), ("snooze", "wait"),
-                     ("focus_restriction", "block"), ("graceful_close", "block")):
+                     ("focus_restriction", "notify"), ("graceful_close", "block")):
         con.execute("UPDATE limits SET enforcement_mode=? WHERE enforcement_mode=?", (new, old))
         con.execute("UPDATE app_settings SET enforcement_mode=? WHERE enforcement_mode=?", (new, old))
         con.execute("UPDATE schedules SET level=? WHERE level=?", (new, old))
@@ -438,6 +438,13 @@ def _limit_category(con: sqlite3.Connection, app_id: str) -> str:
     return _category_from_sources(app_id, dict(setting) if setting else {}, dict(limit) if limit else {}, rules)
 
 
+def _migrate_v7(con: sqlite3.Connection) -> None:
+    """Normalize any remaining legacy focus modes in existing v6 databases."""
+    for table, column in (("limits", "enforcement_mode"), ("app_settings", "enforcement_mode"),
+                          ("schedules", "level"), ("category_limits", "level"), ("limit_locks", "level")):
+        con.execute(f"UPDATE {table} SET {column}='notify' WHERE {column}='focus_restriction'")
+
+
 def init_db() -> None:
     """Create/upgrade tables safely and configure WAL mode once."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -445,7 +452,7 @@ def init_db() -> None:
     if existed:
         with get_connection() as check:
             old_version = int(check.execute("PRAGMA user_version").fetchone()[0])
-        if old_version < 6:
+        if old_version < LATEST_SCHEMA_VERSION:
             _backup_before_migration()
     with get_connection() as con:
         con.execute("PRAGMA journal_mode=WAL")
@@ -482,6 +489,12 @@ def init_db() -> None:
                 _migrate_v6(con)
                 con.execute("PRAGMA user_version = 6")
                 version = 6
+        if version < 7:
+            if not con.in_transaction:
+                con.execute("BEGIN IMMEDIATE")
+            _migrate_v7(con)
+            con.execute("PRAGMA user_version = 7")
+            version = 7
     print(f"[db] Initialised (schema v{version}) -> {DB_PATH}")
 
 
@@ -1508,19 +1521,65 @@ def validate_backup(path: Path) -> dict[str, int]:
         version = int(con.execute("PRAGMA user_version").fetchone()[0])
         required = {"usage", "usage_hourly", "alerts", "events", "focus_sessions", "app_settings", "runtime_state"}
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if version not in (5, LATEST_SCHEMA_VERSION) or not required.issubset(tables):
+        if version not in (5, 6, LATEST_SCHEMA_VERSION) or not required.issubset(tables):
             raise ValueError("Backup has an unsupported or incomplete schema")
         return {"schema_version": version}
     finally:
         con.close()
 
 
-def restore_database(source: Path, backup_dir: Path) -> Path | None:
-    """Restore a verified snapshot while the caller holds the offline supervisor lock."""
+def _today_limit_state() -> dict[str, list[dict]]:
+    """Capture live daily enforcement state before an offline restore."""
+    with get_connection() as con:
+        if int(con.execute("PRAGMA user_version").fetchone()[0]) < 6:
+            return {}
+        day = date.today().isoformat()
+        state = {table: [dict(r) for r in con.execute(f"SELECT * FROM {table} WHERE day=?", (day,))]
+                 for table in ("limit_daily", "limit_locks", "limit_waits", "limit_grants")}
+        state["limit_audit"] = [dict(r) for r in con.execute(
+            "SELECT created_at,action,scope,target FROM limit_audit WHERE date(created_at,'localtime')=?", (day,))]
+        return state
+
+
+def _merge_today_limit_state(state: dict[str, list[dict]]) -> None:
+    """Keep the stronger live decisions and higher daily totals after restore."""
+    if not state:
+        return
+    day = date.today().isoformat()
+    rank = {"notify": 0, "wait": 1, "block": 2}
+    with policy_transaction() as con:
+        for r in state["limit_daily"]:
+            con.execute("INSERT INTO limit_daily(day,app_id,category,seconds) VALUES(?,?,?,?) "
+                        "ON CONFLICT(day,app_id) DO UPDATE SET seconds=max(seconds,excluded.seconds), "
+                        "category=excluded.category", (day, r["app_id"], r["category"], r["seconds"]))
+        for r in state["limit_locks"]:
+            old = con.execute("SELECT * FROM limit_locks WHERE day=? AND scope=? AND target=?",
+                              (day, r["scope"], r["target"])).fetchone()
+            mode = r["level"] if not old or rank[r["level"]] >= rank[old["level"]] else old["level"]
+            minutes = min(r["minutes"], old["minutes"]) if old else r["minutes"]
+            con.execute("INSERT OR REPLACE INTO limit_locks(day,scope,target,minutes,level,close_opt_in) "
+                        "VALUES(?,?,?,?,?,?)", (day, r["scope"], r["target"], minutes, mode, r["close_opt_in"]))
+        # The live session is authoritative for active grants and countdowns.
+        for table in ("limit_waits", "limit_grants"):
+            con.execute(f"DELETE FROM {table} WHERE day=?", (day,))
+            for r in state[table]:
+                columns = list(r)
+                con.execute(f"INSERT INTO {table} ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
+                            tuple(r[c] for c in columns))
+        con.execute("DELETE FROM limit_audit WHERE date(created_at,'localtime')=?", (day,))
+        con.executemany("INSERT INTO limit_audit(created_at,action,scope,target) VALUES(?,?,?,?)",
+                        [(r["created_at"], r["action"], r["scope"], r["target"]) for r in state["limit_audit"]])
+
+
+def restore_database(source: Path, backup_dir: Path, *, rollback_to_v5: bool = False) -> Path | None:
+    """Restore offline, preserving today's limits unless explicitly rolling back to v5."""
     source = source.resolve()
     if source == DB_PATH.resolve():
         raise ValueError("Source must differ from the live database")
-    validate_backup(source)
+    source_version = validate_backup(source)["schema_version"]
+    if rollback_to_v5 and source_version != 5:
+        raise ValueError("Rollback requires a schema v5 backup")
+    live_state = _today_limit_state() if DB_PATH.exists() and not rollback_to_v5 else {}
     with tempfile.TemporaryDirectory(prefix="wellbeing-restore-") as staging_dir:
         staged = Path(staging_dir) / "staged.db"
         src = sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)
@@ -1545,6 +1604,9 @@ def restore_database(source: Path, backup_dir: Path) -> Path | None:
                 src.backup(dst)
         finally:
             src.close()
+        if not rollback_to_v5:
+            init_db()
+            _merge_today_limit_state(live_state)
     return safety
 
 

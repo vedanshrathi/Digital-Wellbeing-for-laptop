@@ -11,7 +11,7 @@ from config import normalize_app_id
 from services import is_schedule_active
 
 LEVELS = {"notify": 0, "wait": 1, "block": 2}
-LEGACY = {"gentle_reminder": "notify", "snooze": "wait", "focus_restriction": "block",
+LEGACY = {"gentle_reminder": "notify", "snooze": "wait", "focus_restriction": "notify",
           "graceful_close": "block"}
 WAIT_SECONDS = 10
 EMERGENCY_SECONDS = 60
@@ -29,6 +29,13 @@ def _day(now: datetime | None = None) -> str:
 def _audit(con, action: str, scope: str, target: str) -> None:
     con.execute("INSERT INTO limit_audit(created_at,action,scope,target) VALUES(?,?,?,?)",
                 (db._utc_now_iso(), action, scope, target))
+
+
+def emergency_uses_today() -> int:
+    """Count completed emergency exits across all limits for the local day."""
+    with db.get_connection() as con:
+        return int(con.execute("SELECT COUNT(*) FROM limit_audit WHERE action='emergency_granted' "
+                               "AND date(created_at,'localtime')=?", (date.today().isoformat(),)).fetchone()[0])
 
 
 def record_seconds(app: str, seconds: int, ending_at: datetime) -> None:

@@ -81,6 +81,8 @@ class LimitWindow:
         self.message.pack(pady=12)
         self.progress = ttk.Label(self.frame, font=("Segoe UI", 15))
         self.progress.pack(pady=8)
+        self.uses = ttk.Label(self.frame)
+        self.uses.pack(pady=4)
         self.quiz_button = ttk.Button(self.frame, text="Try an offline quiz", command=self.quiz)
         self.exit_button = ttk.Button(self.frame, text="Emergency exit · wait 60 seconds", command=self.emergency)
         self.exit_button.pack(pady=12)
@@ -156,6 +158,7 @@ class LimitWindow:
                 key = (req["scope"], req["target"], req["level"])
                 if key != self.key:
                     self.key, self.token = key, None
+                    self.uses.config(text=f"Emergency exits today: {limit_policy.emergency_uses_today()}")
                 fg = foreground_pid()
                 target = req.get("hwnd")
                 if os.name == "nt" and fg != os.getpid():

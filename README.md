@@ -21,14 +21,14 @@ Tracking and dashboard data stay on the device. The tracker records foreground a
 - **Make me wait** shows a ten-second breathing pause. Once completed, it allows continued use that day.
 - **Block** shows a limit window while the limited app is in the foreground, until local midnight.
 - **Request window close** is a separate opt-in for Block. On Windows it sends a normal close request to the foreground window after a short grace period. Save prompts remain available.
-- Every limit window offers an emergency exit after a 60-second wait. It lifts the selected limit for 15 minutes or until midnight, whichever comes first. Starts and grants are logged locally.
+- Every limit window offers an emergency exit after a 60-second wait. It lifts the selected limit for 15 minutes or until midnight, whichever comes first. Exits can be repeated. The window and Limits screen show the number of completed exits today. Starts and grants are logged locally.
 - The optional limit quiz is off by default and uses three offline questions. It does not unlock limits.
 
-The limit window runs in a separate Tk process. On Windows it uses the monitor containing the target window and hides when another app becomes foreground. It installs no keyboard hooks and leaves Task Manager and app switching available. Exclusive full-screen applications may cover the window. If the window crashes, the tracker retries while the limit applies. Protected system apps remain available.
+The limit window runs in a separate Tk process. On Windows it uses the monitor containing the target window and hides when another app becomes foreground. It installs no keyboard hooks and leaves Task Manager and app switching available. Exclusive full-screen applications may cover the window. If the window crashes, the tracker retries while the limit applies. Protected system apps remain available. If the supervisor gives up restarting the tracker, it sends a warning notification and the dashboard shows that limits are not being enforced. Restart Digital Wellbeing and check Diagnostics.
 
 Reached limits remain in effect for the rest of the local day. You can save weaker settings for tomorrow, and stricter limits take effect when reached. Snooze and override cannot lift a reached limit. Pausing history leaves active limit counters running. Excluding a limited app takes effect the next day. Deleting history remains available and keeps only today's app/time counters needed for active limits until midnight. Local emergency records and existing backups remain.
 
-Schema version 6 backs up an existing database before migration. Legacy reminders map to Remind me, snooze to Make me wait, and focus restrictions to Block. A legacy graceful-close mode maps to Block with its close preference enabled. Migration backups are stored in a `backups` folder beside the database.
+Schema version 7 backs up an existing database before migration. Legacy reminders and focus restrictions map to Remind me, and snooze maps to Make me wait. A legacy graceful-close mode maps to Block with its close preference enabled. Scheduled limits follow the same mapping. Migration backups are stored in a `backups` folder beside the database. A v6 database that already converted a focus restriction to Block has no record of the original mode. Review those Block limits manually.
 
 ### Limit policy test coverage
 
@@ -43,6 +43,24 @@ Schema version 6 backs up an existing database before migration. Legacy reminder
 | Wait, sleep gaps, restart persistence and scoped emergency grants | `test_wait_sleep_restart_and_emergency_scope` |
 | Midnight and migration backup | `test_midnight_splits_counters_and_clears_old_locks`, `test_v5_migration_backs_up_and_maps_legacy_modes` |
 | Close opt-in and quiz preference | `test_close_opt_in_is_separate_and_revocable`, `test_quiz_is_off_by_default_and_cannot_unlock` |
+
+### Local control and limits
+
+This is a self-control tool. The following actions can bypass or interrupt enforcement.
+
+| Action | Behavior |
+| --- | --- |
+| Edit configuration or protected/excluded app lists | Local configuration can exempt apps or change tracking after restart. |
+| Stop the tracker or supervisor | Enforcement can stop. The supervisor retries tracker crashes and warns when it gives up. |
+| Close or crash the overlay | The tracker retries while the limit applies. Repeated interference can interrupt the window. |
+| Change the system clock or time zone | Local day boundaries and countdowns can change. |
+| Rename an executable | App limits use normalized process names. A renamed executable may have a different identity. |
+| Restore an older database | Normal restore retains today's counters and locks. Explicit v5 rollback discards newer limit state. |
+| Reinstall or remove local data | Preserved data retains state. Deleting the database resets it. |
+| Edit SQLite directly | Local database access can change counters, locks and settings. |
+| Use exclusive full-screen software | It may obscure the limit window. |
+
+The app leaves Task Manager and normal app switching available. Protected apps are intentionally exempt.
 
 ## Run from source
 
@@ -119,6 +137,14 @@ python wellbeing_service.py stop
 python wellbeing_service.py restore --backup "C:\path\to\wellbeing-backup.db" --confirm RESTORE
 python wellbeing_service.py start
 ```
+
+Normal restore preserves today's higher counters and reached locks. To roll back to a v5 backup for the older application, stop all app processes and use the explicit rollback option.
+
+```powershell
+python wellbeing_service.py restore --backup "C:\path\to\v5-backup.db" --confirm RESTORE --rollback-to-v5
+```
+
+This replaces the database with the v5 snapshot and discards newer limit state. Run the older application version afterward. Starting the current version migrates the database again. Both restore paths save a safety backup first.
 
 The packaged executable accepts the same `stop`, `restore`, and `start` commands. If restoring a corrupt database, keep its database, `-wal`, and `-shm` files together in a safe location before restoring.
 

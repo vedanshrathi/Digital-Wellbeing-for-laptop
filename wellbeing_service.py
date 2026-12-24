@@ -175,6 +175,18 @@ def _compute_backoff(failure_count: int) -> int:
     return min(MAX_BACKOFF_SECONDS, MIN_BACKOFF_SECONDS * (2 ** (failure_count - 1)))
 
 
+def _notify_tracker_failure() -> None:
+    """Warn even when routine notifications are disabled."""
+    try:
+        from alerts import notify
+
+        notify("Digital Wellbeing", "warn", "Limits are not being enforced",
+               "The tracker stopped after repeated failures. Open Diagnostics and restart Digital Wellbeing.",
+               send_os=True)
+    except (OSError, RuntimeError, sqlite3.Error, ImportError) as exc:
+        print(f"[{_now()}] Could not send tracker warning: {exc}")
+
+
 def _start_service(name: str, script: Path) -> subprocess.Popen:
     log_path = RUNTIME_DIR / f"{name}.log"
     _rotate_log_if_large(log_path)
@@ -252,6 +264,8 @@ def supervise() -> None:
                         hist.popleft()
                     if len(hist) >= MAX_RESTARTS_IN_WINDOW:
                         service_status[name] = "failed"
+                        if name == "tracker":
+                            _notify_tracker_failure()
                         print(
                             f"[{_now()}] ERROR: {name} crashed {len(hist)} times in "
                             f"{RESTART_WINDOW_SECONDS}s - marking failed (check logs)."
@@ -277,6 +291,8 @@ def supervise() -> None:
                         wait_s = _compute_backoff(len(hist))
                         next_retry[name] = now + wait_s
                         service_status[name] = "failed" if len(hist) >= MAX_RESTARTS_IN_WINDOW else f"backoff ({wait_s}s)"
+                        if name == "tracker" and service_status[name] == "failed":
+                            _notify_tracker_failure()
                         print(f"[{_now()}] Could not start {name}: {exc}")
 
             _write_state(
@@ -400,14 +416,14 @@ def status() -> None:
             print(f"  {name}: {info} ({alive})")
 
 
-def restore(backup: Path) -> None:
+def restore(backup: Path, *, rollback_to_v5: bool = False) -> None:
     """Restore while holding the supervisor lock. Direct API/tracker processes must also be stopped."""
     import db
 
     if not _acquire_lock():
         raise ValueError("Stop Digital Wellbeing before restoring a backup")
     try:
-        safety = db.restore_database(backup, RUNTIME_DIR / "backups")
+        safety = db.restore_database(backup, RUNTIME_DIR / "backups", rollback_to_v5=rollback_to_v5)
         print("Backup restored successfully.")
         if safety:
             print(f"Previous database saved to {safety}")
@@ -420,6 +436,8 @@ def main() -> None:
     parser.add_argument("command", nargs="?", default="start", choices=["start", "stop", "status", "restart", "supervise", "run-api", "run-tracker", "run-overlay", "restore"])
     parser.add_argument("--backup", type=Path, help="Path to a verified SQLite backup for offline restore")
     parser.add_argument("--confirm", help="Pass RESTORE to confirm replacing the current database")
+    parser.add_argument("--rollback-to-v5", action="store_true",
+                        help="Restore an exact v5 snapshot for the old app, discarding newer limit state")
     args = parser.parse_args()
 
     if FROZEN and (sys.stdout is None or sys.stderr is None):
@@ -434,7 +452,7 @@ def main() -> None:
         if not args.backup or args.confirm != "RESTORE":
             parser.error("restore requires --backup PATH --confirm RESTORE")
         try:
-            restore(args.backup)
+            restore(args.backup, rollback_to_v5=args.rollback_to_v5)
         except (ValueError, OSError, sqlite3.Error) as exc:
             parser.exit(1, f"Restore failed: {exc}\n")
         return

@@ -259,6 +259,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
 
     <div class="content">
       <div class="offline-banner" id="offline-banner" role="alert"></div>
+      <div class="offline-banner" id="limits-warning" role="alert" hidden></div>
 
       <!-- OVERVIEW -->
       <section class="section active" id="sec-overview" aria-label="Today's overview">
@@ -490,6 +491,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
           </div>
 
           <p class="alert-time">Reached limits stay in effect until midnight. Weaker changes apply tomorrow. Window close is optional and only used with Block.</p>
+          <p class="alert-time" id="emergency-uses">Emergency exits today: 0</p>
           <div class="unsaved-bar" id="unsaved-bar">
             <span>You have unsaved limit changes.</span>
             <button class="btn btn-accent btn-sm" onclick="saveLimits()">Save Now</button>
@@ -983,6 +985,11 @@ async function updateHealth() {
     const h = await apiFetch('/health');
     hideOfflineBanner();
     currentHealth = h;
+    const limitWarning = document.getElementById('limits-warning');
+    limitWarning.textContent = h.limits_warning || '';
+    limitWarning.hidden = !h.limits_warning;
+    limitWarning.classList.toggle('show', Boolean(h.limits_warning));
+    document.getElementById('emergency-uses').textContent = 'Emergency exits today: ' + (h.emergency_uses_today || 0);
     pill.className = 'status-pill';
     if (h.tracking === 'active') {
       pill.classList.add('active');
