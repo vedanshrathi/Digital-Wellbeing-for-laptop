@@ -4,6 +4,7 @@
 
 - Add a per-user Windows installer with Start menu and optional desktop shortcuts, login startup controls, and an opt-in signed release updater.
 - Build installer and executable artifacts in Windows CI, sign tagged releases when the configured certificate is available, and publish SHA-256 checksums for both artifacts.
+- Resolve the installer executable source path from the repository workspace so Inno Setup finds the CI build output from the script directory.
 - Add an isolated, multi-port executable smoke test to Windows CI, build the portable bundle in CI, and retain push artifacts for 14 days.
 - Support a validated `WELLBEING_PORT` override for isolated instances and package testing.
 

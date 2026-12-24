@@ -54,7 +54,7 @@ On Windows, install the project dependencies, PyInstaller, and Inno Setup 7:
 python -m pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm --clean --workpath build/ci-work --distpath build/ci-dist packaging/digital_wellbeing.spec
 winget install --id JRSoftware.InnoSetup.7 -e
-& "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe" "/DSourceDir=build/ci-dist" "/DPublisherThumbprint=" packaging/windows_installer.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe" "/DSourceDir=..\build\ci-dist" "/DPublisherThumbprint=" packaging/windows_installer.iss
 ```
 
 The installer is written to `build\ci-dist\DigitalWellbeingSetup.exe`. Unsigned local builds are for testing and cannot use automatic updates.

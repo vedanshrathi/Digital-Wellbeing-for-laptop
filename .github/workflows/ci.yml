@@ -74,8 +74,9 @@ jobs:
           $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe' }
           if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup compiler was not found.' }
+          $sourceDir = (Resolve-Path 'build/ci-dist').Path
           $thumb = if ($env:PUBLISHER_THUMBPRINT) { $env:PUBLISHER_THUMBPRINT } else { '' }
-          & $iscc "/DAppVersion=$version" '/DSourceDir=build/ci-dist' "/DPublisherThumbprint=$thumb" packaging/windows_installer.iss
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$sourceDir" "/DPublisherThumbprint=$thumb" packaging/windows_installer.iss
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
 
       - name: Sign Windows installer
