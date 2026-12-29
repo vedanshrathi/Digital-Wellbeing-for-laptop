@@ -463,19 +463,22 @@ def run() -> None:
         raw_name = active.name[:-4] if active.name.lower().endswith(".exe") else active.name
         app_id = normalize_app_id(raw_name)
         app_display = display_app_name(raw_name, aliases)
+        from desktop_identity import is_own_window
+
+        own_window = is_own_window(active.pid)
 
         if app_display != last_app:
             log.info("Active app: %s", app_display)
             last_app = app_display
 
-        if status == "active" and app_id not in excluded_all and elapsed > 0:
+        if not own_window and status == "active" and app_id not in excluded_all and elapsed > 0:
             buf.add_interval(raw_name, elapsed, datetime.now())
-        if elapsed and not limit_policy.excluded_from_limits(raw_name, excluded_all) and (
+        if not own_window and elapsed and not limit_policy.excluded_from_limits(raw_name, excluded_all) and (
             (status == "active" and app_id not in excluded_all) or limit_policy.is_limited(raw_name)
         ):
             limit_policy.record_seconds(raw_name, elapsed, datetime.now())
 
-        decisions = [] if app_id in cfg.enforcement.protected_apps else limit_policy.decisions_for(raw_name)
+        decisions = [] if own_window or app_id in cfg.enforcement.protected_apps else limit_policy.decisions_for(raw_name)
         decision = max(decisions, key=lambda d: limit_policy.LEVELS[d["level"]], default=None)
         if decision and decision["level"] in {"wait", "block"}:
             overlay_request = {"scope": decision["scope"], "target": decision["target"],
@@ -513,7 +516,7 @@ def run() -> None:
                 focus = db.get_active_focus_session()
                 distractors = {normalize_app_id(x) for x in db.get_user_setting("focus_distractors", [])
                                if isinstance(x, str)}
-                if (focus and not focus["paused_at"] and focus["mode"] in {"pomodoro", "deep_work", "custom"}
+                if (not own_window and focus and not focus["paused_at"] and focus["mode"] in {"pomodoro", "deep_work", "custom"}
                         and app_id in distractors):
                     _apply_enforcement(active, app_display, EnforcementDecision("focus_block", "focus_active"), cfg)
 

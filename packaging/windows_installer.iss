@@ -45,10 +45,33 @@ Root: HKCU; Subkey: "Software\DigitalWellbeing"; ValueType: string; ValueName: "
 [Run]
 Filename: "{app}\DigitalWellbeing.exe"; Description: "Launch Digital Wellbeing"; Flags: postinstall nowait skipifsilent
 
-[UninstallRun]
-Filename: "{app}\DigitalWellbeing.exe"; Parameters: "stop"; Flags: runhidden waituntilterminated skipifdoesntexist
-
 [Code]
+function StopInstalledApp(): Boolean;
+var
+  Code: Integer;
+  Exe: String;
+begin
+  Exe := ExpandConstant('{app}\DigitalWellbeing.exe');
+  Result := not FileExists(Exe);
+  if not Result then
+    Result := Exec(Exe, 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not StopInstalledApp() then
+    Result := 'Digital Wellbeing could not close safely. Quit it from Settings and try again.';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := StopInstalledApp();
+  if not Result then
+    MsgBox('Digital Wellbeing could not close safely. Quit it from Settings and try again.',
+      mbError, MB_OK);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then

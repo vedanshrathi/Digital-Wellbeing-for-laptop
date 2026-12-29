@@ -237,6 +237,10 @@ def supervise() -> None:
         print(f"[{_now()}] Another supervisor instance is already running.")
         return
 
+    from desktop_identity import create_service_key
+
+    create_service_key()
+
     STOP_FILE.unlink(missing_ok=True)
     children: dict[str, subprocess.Popen] = {}
     failures: dict[str, deque[float]] = {name: deque() for name in SERVICES}
@@ -354,7 +358,7 @@ def start() -> None:
             env=_child_env(),
             **_process_kwargs(detached=True),
         )
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + (30 if FROZEN else 8)
     while time.monotonic() < deadline:
         state = _read_state()
         if state.get("supervisor_pid") and _pid_running(state["supervisor_pid"], expected_marker=_supervisor_marker()):
@@ -366,15 +370,32 @@ def start() -> None:
     print("Supervisor did not report ready. Check .wellbeing-runtime/supervisor.log.")
 
 
-def stop() -> None:
+def stop() -> bool:
     configure_utf8_stdio()
+    import psutil
+
+    import db
+    from desktop_identity import signal_event, ui_running
+
+    ui_pid = int(db.get_runtime_state("desktop_ui_pid")) if db.DB_PATH.exists() and ui_running() else None
+    signal_event("shutdown")
+    def wait_for_ui():
+        if ui_pid:
+            try:
+                psutil.Process(ui_pid).wait(timeout=10)
+            except psutil.NoSuchProcess:
+                pass
+            except psutil.TimeoutExpired:
+                print("Desktop window has not closed. No process was force-closed.")
+                return False
+        return True
     state = _read_state()
     supervisor_pid = state.get("supervisor_pid")
     if not _pid_running(supervisor_pid, expected_marker=_supervisor_marker()):
         STATE_FILE.unlink(missing_ok=True)
         _release_lock()
         print("Digital Wellbeing is not running.")
-        return
+        return wait_for_ui()
 
     _ensure_runtime_dir()
     STOP_FILE.write_text(_now(), encoding="utf-8")
@@ -385,14 +406,15 @@ def stop() -> None:
 
     if _pid_running(supervisor_pid, expected_marker=_supervisor_marker()):
         print("Shutdown is still in progress. No process was force-closed.")
-        return
+        return False
     if STOP_FILE.exists():
         print("Shutdown was requested. Check service logs if a service remains open.")
-        return
+        return False
     STATE_FILE.unlink(missing_ok=True)
     STOP_FILE.unlink(missing_ok=True)
     _release_lock()
     print("Stopped Digital Wellbeing.")
+    return wait_for_ui()
 
 
 def status() -> None:
@@ -433,7 +455,10 @@ def restore(backup: Path, *, rollback_to_v5: bool = False) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Manage Digital Wellbeing background service.")
-    parser.add_argument("command", nargs="?", default="start", choices=["start", "stop", "status", "restart", "supervise", "run-api", "run-tracker", "run-overlay", "restore"])
+    parser.add_argument("command", nargs="?", default="open", choices=["open", "run-ui", "start", "stop", "status", "restart", "supervise", "run-api", "run-tracker", "run-overlay", "restore"])
+    parser.add_argument("--quiz-app")
+    parser.add_argument("--quiz-scope")
+    parser.add_argument("--quiz-target")
     parser.add_argument("--backup", type=Path, help="Path to a verified SQLite backup for offline restore")
     parser.add_argument("--confirm", help="Pass RESTORE to confirm replacing the current database")
     parser.add_argument("--rollback-to-v5", action="store_true",
@@ -462,6 +487,11 @@ def main() -> None:
 
         api.main()
         return
+
+    if args.command == "run-ui":
+        from desktop_ui import run
+
+        raise SystemExit(run())
     if args.command == "run-overlay":
         import limit_overlay
 
@@ -473,17 +503,22 @@ def main() -> None:
         tracker.run()
         return
 
-    if args.command == "start":
+    if args.command == "open":
+        from desktop_identity import request_navigation
+        from desktop_ui import launch_command
+
         start()
-        if FROZEN and len(sys.argv) == 1:
-            import webbrowser
-
-            from config import load_config
-
-            cfg = load_config()
-            webbrowser.open(f"http://{cfg.server.host}:{cfg.server.port}")
+        if args.quiz_app and args.quiz_scope in {"app", "category"} and args.quiz_target:
+            request_navigation(args.quiz_app, args.quiz_scope, args.quiz_target)
+        _ensure_runtime_dir()
+        with (RUNTIME_DIR / "desktop-host.log").open("a", encoding="utf-8") as desktop_log:
+            subprocess.Popen(launch_command("run-ui"), stdout=desktop_log, stderr=subprocess.STDOUT,
+                             env=_child_env(), **_process_kwargs(detached=True))
+    elif args.command == "start":
+        start()
     elif args.command == "stop":
-        stop()
+        if not stop():
+            raise SystemExit(1)
     elif args.command == "status":
         status()
     elif args.command == "restart":

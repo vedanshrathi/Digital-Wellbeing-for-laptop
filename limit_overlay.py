@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import sqlite3
+import subprocess
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -58,6 +59,7 @@ class LimitWindow:
         self.token = None
         self.quiz_window = None
         self.app_id = None
+        self.opening_until = 0.0
         self.rect = None
         self.idle_since = time.monotonic()
         root.withdraw()
@@ -108,97 +110,18 @@ class LimitWindow:
     def quiz(self):
         if not self.key or not self.app_id:
             return
-        if self.quiz_window and self.quiz_window.winfo_exists():
-            self.quiz_window.lift()
-            return
-        import limit_quiz
-        import quiz
-        from config import load_config
+        from desktop_ui import launch_command
 
-        cfg = load_config().quiz
         scope, target = self.key[:2]
-        win = self.quiz_window = tk.Toplevel(self.root)
-        win.title("Increase time today")
-        win.attributes("-topmost", True)
-        frame = ttk.Frame(win, padding=20)
-        frame.pack(fill="both", expand=True)
-        minutes = tk.IntVar(value=min(cfg.default_extra_mins, cfg.max_extra_mins))
-        ttk.Label(frame, text="Extra minutes for today").pack(anchor="w")
-        ttk.Spinbox(frame, from_=1, to=cfg.max_extra_mins, textvariable=minutes, width=8).pack(anchor="w")
-        content = ttk.Frame(frame)
-        content.pack(fill="both", expand=True)
-        state = {}
-
-        def close():
-            win.destroy()
-            if state.get("passed"):
-                self.root.withdraw()
-
-        win.protocol("WM_DELETE_WINDOW", close)
-
-        def show_question():
-            for child in content.winfo_children():
-                child.destroy()
-            index = state["index"]
-            if index == limit_quiz.QUESTION_COUNT:
-                try:
-                    result = limit_quiz.finish(state["id"])
-                except ValueError as exc:
-                    ttk.Label(content, text=str(exc), wraplength=440).pack()
-                    return
-                state["passed"] = result["passed"]
-                ttk.Label(content, text=f"{result['score']}/10 correct. " +
-                          ("Time added for today." if result["passed"] else "Try again with new questions.")).pack(pady=10)
-                if not result["passed"]:
-                    ttk.Button(content, text="Try again", command=start).pack(pady=5)
-                ttk.Button(content, text="Close", command=close).pack(pady=5)
-                return
-            question = state["questions"][index]
-            ttk.Label(content, text=f"Question {index + 1} of 10 · Need 6 correct").pack(anchor="w", pady=8)
-            ttk.Label(content, text=question["question"], wraplength=440).pack(anchor="w", pady=8)
-            feedback = ttk.Label(content, wraplength=440)
-            buttons = []
-
-            def choose(selected):
-                try:
-                    result = limit_quiz.answer(state["id"], index, selected)
-                except ValueError as exc:
-                    feedback.config(text=str(exc))
-                    return
-                for button in buttons:
-                    button.config(state="disabled")
-                correct = question["options"][result["correct_index"]]
-                feedback.config(text=("Correct. " if result["is_correct"] else "Incorrect. ") +
-                                f"Correct answer: {correct}. {result['explanation']}")
-                feedback.pack(anchor="w", pady=8)
-                ttk.Button(content, text="Continue", command=advance).pack(anchor="w", pady=5)
-
-            def advance():
-                state["index"] += 1
-                show_question()
-
-            for i, option in enumerate(question["options"]):
-                button = ttk.Button(content, text=str(option), command=lambda i=i: choose(i))
-                button.pack(fill="x", pady=2)
-                buttons.append(button)
-
-        def start():
-            try:
-                amount = int(minutes.get())
-                if not 1 <= amount <= cfg.max_extra_mins:
-                    raise ValueError("Choose a valid number of minutes.")
-                questions = quiz.generate_bodmas_questions(count=limit_quiz.QUESTION_COUNT)
-                attempt = limit_quiz.start(self.app_id, scope, target, amount, questions)
-            except (ValueError, tk.TclError, sqlite3.Error) as exc:
-                for child in content.winfo_children():
-                    child.destroy()
-                ttk.Label(content, text=str(exc), wraplength=440).pack()
-                ttk.Button(content, text="Try again", command=start).pack()
-                return
-            state.update(id=attempt["attempt_id"], questions=attempt["questions"], index=0)
-            show_question()
-
-        ttk.Button(content, text="Start 10-question quiz", command=start).pack(pady=10)
+        try:
+            subprocess.Popen(launch_command("open", "--quiz-app=" + self.app_id,
+                                            "--quiz-scope=" + scope, "--quiz-target=" + target),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+            self.opening_until = time.monotonic() + 10
+            self.root.withdraw()
+        except OSError as exc:
+            self.progress.config(text=f"Could not open the desktop app: {exc}")
 
     def position(self, hwnd):
         rect = monitor_rect(hwnd)
@@ -215,6 +138,10 @@ class LimitWindow:
 
     def tick(self):
         try:
+            if time.monotonic() < getattr(self, "opening_until", 0):
+                self.root.withdraw()
+                self.root.after(250, self.tick)
+                return
             raw = db.get_runtime_state("limit_overlay_request")
             req = json.loads(raw) if raw else None
             if req and not psutil.pid_exists(req["parent"]):

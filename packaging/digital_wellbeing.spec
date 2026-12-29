@@ -11,6 +11,7 @@ datas = [
     (str(ROOT / "digital-wellbeing.html"), "."),
     (str(ROOT / "config.toml"), "."),
     (str(ROOT / "VERSION"), "."),
+    (str(ROOT / "pack-public-key.txt"), "."),
     (str(ROOT / "assets"), "assets"),
 ]
 
@@ -22,6 +23,9 @@ hiddenimports = [
     "win32con",
     "win32process",
     "psutil",
+    "webview",
+    "webview.platforms.edgechromium",
+    "webview.platforms.winforms",
 ]
 
 a = Analysis(
