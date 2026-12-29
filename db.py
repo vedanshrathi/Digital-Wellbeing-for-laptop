@@ -1567,8 +1567,13 @@ def export_all_user_data() -> dict[str, Any]:
                FROM quiz_attempts ORDER BY id ASC"""
         ).fetchall()
         data["quiz_attempts"] = [dict(r) for r in quiz_rows]
-        data["limit_quiz_attempts"] = [dict(r) for r in con.execute(
-            "SELECT * FROM limit_quiz_attempts ORDER BY id")]
+        attempts = [dict(r) for r in con.execute("SELECT * FROM limit_quiz_attempts ORDER BY id")]
+        for attempt in attempts:
+            if not attempt["submitted"]:
+                questions = json.loads(attempt["questions_json"])
+                attempt["questions_json"] = json.dumps(
+                    [{"question": q["question"], "options": q["options"]} for q in questions])
+        data["limit_quiz_attempts"] = attempts
         for table in ("quiz_grants", "quiz_seen", "quiz_reports", "quiz_interests"):
             data[table] = [dict(r) for r in con.execute(f"SELECT * FROM {table}")]
 

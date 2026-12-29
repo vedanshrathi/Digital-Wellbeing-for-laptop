@@ -80,7 +80,14 @@ jobs:
             throw "Release tag $env:GITHUB_REF_NAME must match config.toml version $version."
           }
           $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
-          if (-not $iscc) { $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe' }
+          if (-not $iscc) {
+            $candidates = @(
+              (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe'),
+              (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+              (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+            )
+            $iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
           if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup compiler was not found.' }
           $sourceDir = (Resolve-Path 'build/ci-dist').Path
           $thumb = if ($env:PUBLISHER_THUMBPRINT) { $env:PUBLISHER_THUMBPRINT } else { '' }

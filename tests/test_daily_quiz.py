@@ -77,6 +77,12 @@ class TestDailyQuiz(unittest.TestCase):
         self.assertEqual(self.post(f"{attempt['attempt_id']}/answer", {"index": 0, "selected": 0}).status_code, 200)
         self.assertEqual(self.post(f"{attempt['attempt_id']}/answer", {"index": 0, "selected": 1}).status_code, 409)
 
+    def test_export_does_not_reveal_unanswered_quiz_keys(self):
+        self.start()
+        exported = db.export_all_user_data()["data"]["limit_quiz_attempts"]
+        questions = json.loads(exported[0]["questions_json"])
+        self.assertTrue(all(set(q) == {"question", "options"} for q in questions))
+
     def test_restore_keeps_extension_and_invalidates_pending_quiz(self):
         backup = Path(self.tmp.name) / "old.db"
         db.backup_database(backup)
