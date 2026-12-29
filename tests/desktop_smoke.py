@@ -71,10 +71,13 @@ def main() -> int:
             command("open")
             pid = wait_for(lambda: state("desktop_ui_pid"))
             hwnd = wait_for(lambda: window_for(pid))
+            win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
+            wait_for(lambda: win32gui.IsIconic(hwnd))
             command("open")
-            time.sleep(2)
+            wait_for(lambda: not win32gui.IsIconic(hwnd))
             if state("desktop_ui_pid") != pid:
                 raise RuntimeError("A second desktop instance replaced the first")
+            wait_for(lambda: win32gui.GetForegroundWindow() == hwnd, seconds=10)
             win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
             wait_for(lambda: not state("desktop_ui_pid"))
             if state("tracker_status") != "active":
