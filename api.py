@@ -38,6 +38,7 @@ from flask import (
 
 import db
 import limit_policy
+import limit_quiz
 import quiz
 from config import (
     BASE_DIR,
@@ -426,7 +427,7 @@ def create_app(
     @flask_app.get("/api/today")
     def today():
         rows = db.get_today_usage()
-        locks = limit_policy.refresh()
+        locks = limit_policy.active_locks()
         app_locks = {r["target"]: r for r in locks if r["scope"] == "app"}
         cat_locks = {r["target"]: r for r in locks if r["scope"] == "category"}
         result = []
@@ -435,7 +436,7 @@ def create_app(
             over = False
             remaining_mins = None
             if r["limit_mins"] and r["limit_mins"] > 0 and r["enabled"]:
-                limit_secs = r["limit_mins"] * 60
+                limit_secs = limit_policy.allowed_app_seconds(r["app_id"], r["limit_mins"] * 60)
                 pct = round(r["seconds"] / limit_secs * 100.0, 1)
                 over = r["seconds"] >= limit_secs
                 remaining_mins = max(0.0, round((limit_secs - r["seconds"]) / 60.0, 1))
@@ -622,7 +623,7 @@ def create_app(
 
     @flask_app.get("/api/limits")
     def get_limits():
-        locks = limit_policy.refresh()
+        locks = limit_policy.active_locks()
         app_locks = {r["target"]: r for r in locks if r["scope"] == "app"}
         cat_locks = {r["target"]: r for r in locks if r["scope"] == "category"}
         items = db.get_all_limits()
@@ -701,6 +702,61 @@ def create_app(
         return jsonify({"app_name": cleaned, "override_until": until})
 
     # ── Quiz Gate Endpoints (Current Affairs Online / BODMAS Offline) ──────────
+
+    @flask_app.get("/api/limits/quiz/options")
+    def limit_quiz_options():
+        app = validate_app_name(request.args.get("app_name"))
+        return jsonify({"scopes": limit_quiz.options(app), "question_count": limit_quiz.QUESTION_COUNT,
+                        "pass_threshold": limit_quiz.PASS_SCORE})
+
+    @flask_app.post("/api/limits/quiz/start")
+    def limit_quiz_start():
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return _error("JSON object required")
+        app = validate_app_name(body.get("app_name"))
+        scope, target = body.get("scope"), body.get("target")
+        if not any(r["scope"] == scope and r["target"] == target for r in limit_quiz.options(app)):
+            return _error("This limit is no longer reached", 409)
+        minutes = validate_int_range(body.get("requested_extra_mins", cfg.quiz.default_extra_mins),
+                                     "requested_extra_mins", 1, cfg.quiz.max_extra_mins)
+        topic = validate_quiz_topic(body.get("topic"), quiz.TOPIC_IDS)
+        country = validate_country_name(body.get("country"))
+        difficulty = validate_quiz_difficulty(body.get("difficulty"), default="medium")
+        if topic == "country" and not country:
+            return _error("Please select or enter a country")
+        generated = quiz.generate_quiz(
+            topic=topic, country=country, difficulty=difficulty, count=limit_quiz.QUESTION_COUNT,
+            timeout=cfg.quiz.network_timeout_seconds,
+            online_enabled=bool(db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled)),
+            gemini_enabled=bool(db.get_user_setting("gemini_quiz_enabled", cfg.quiz.gemini_enabled))
+            and quiz.has_llm_api_key(),
+        )
+        try:
+            attempt = limit_quiz.start(app, scope, target, minutes, generated["questions"])
+        except ValueError as exc:
+            return _error(str(exc), 409)
+        return jsonify({**attempt, "topic_label": generated["topic_label"],
+                        "fallback_reason": generated["fallback_reason"]}), 201
+
+    @flask_app.post("/api/limits/quiz/<int:attempt_id>/answer")
+    def limit_quiz_answer(attempt_id: int):
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return _error("JSON object required")
+        index = validate_int_range(body.get("index"), "index", 0, limit_quiz.QUESTION_COUNT - 1)
+        selected = validate_int_range(body.get("selected"), "selected", 0, 20)
+        try:
+            return jsonify(limit_quiz.answer(attempt_id, index, selected))
+        except ValueError as exc:
+            return _error(str(exc), 409)
+
+    @flask_app.post("/api/limits/quiz/<int:attempt_id>/finish")
+    def limit_quiz_finish(attempt_id: int):
+        try:
+            return jsonify(limit_quiz.finish(attempt_id))
+        except ValueError as exc:
+            return _error(str(exc), 409)
 
     @flask_app.get("/api/quiz/status")
     def quiz_status():
@@ -1162,7 +1218,7 @@ def create_app(
             return _error("Provide 'enabled', 'start_time', 'end_time', or 'days_of_week'")
         updated = db.update_schedule(
             schedule_id,
-            enabled=body["enabled"] if "enabled" in body else None,
+            enabled=body.get("enabled"),
             start_time=start_t,
             end_time=end_t,
             days_of_week=days,

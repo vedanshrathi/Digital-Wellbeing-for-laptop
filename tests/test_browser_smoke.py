@@ -359,8 +359,8 @@ class TestBrowserSmoke(unittest.TestCase):
 
 class TestBrowserSmokeCIStrictness(unittest.TestCase):
     def test_missing_browser_or_playwright_fails_instead_of_skipping_in_ci(self):
-        with patch.dict("os.environ", {"REQUIRE_BROWSER_SMOKE": "1"}, clear=False):
-            with patch("test_browser_smoke.sync_playwright", None):
-                inst = TestBrowserSmoke("test_all_sections_dialogs_and_main_controls_without_console_errors")
-                with self.assertRaises(AssertionError):
-                    inst.setUp()
+        with (patch.dict("os.environ", {"REQUIRE_BROWSER_SMOKE": "1"}, clear=False),
+              patch("test_browser_smoke.sync_playwright", None)):
+            inst = TestBrowserSmoke("test_all_sections_dialogs_and_main_controls_without_console_errors")
+            with self.assertRaises(AssertionError):
+                inst.setUp()

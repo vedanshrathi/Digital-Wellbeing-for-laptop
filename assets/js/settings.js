@@ -10,7 +10,6 @@ async function loadSettings() {
     document.getElementById('startup-setting').hidden = !startup.supported;
     document.getElementById('startup-unavailable').hidden = startup.supported;
     document.getElementById('startup-enabled').checked = startup.enabled;
-    document.getElementById('limit-quiz-enabled').checked = Boolean(settings.limit_quiz_enabled);
     document.getElementById('online-quizzes-enabled').checked = Boolean(settings.online_quizzes_enabled);
     document.getElementById('gemini-quiz-row').hidden = !settings.gemini_api_key_configured;
     document.getElementById('gemini-quiz-enabled').checked = Boolean(settings.gemini_quiz_enabled);
@@ -45,13 +44,7 @@ async function saveStartupPreference() {
   } finally { input.disabled = false; }
 }
 
-async function saveLimitQuizPreference() {
-  const input = document.getElementById('limit-quiz-enabled');
-  try {
-    await apiFetch('/settings', { method: 'POST', body: JSON.stringify({ limit_quiz_enabled: input.checked }) });
-    toast('Limit quiz preference saved');
-  } catch (e) { input.checked = !input.checked; toast(e.message, true); }
-}
+
 
 async function saveQuizPreference(key) {
   const online = document.getElementById('online-quizzes-enabled');

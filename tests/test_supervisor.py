@@ -8,9 +8,20 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import wellbeing_service
 
 
 class TestSupervisorProcesses(unittest.TestCase):
+    def test_runtime_directory_creates_missing_parents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "DigitalWellbeing" / "runtime"
+            with patch.object(wellbeing_service, "RUNTIME_DIR", runtime):
+                wellbeing_service._ensure_runtime_dir()
+                wellbeing_service._ensure_runtime_dir()
+            self.assertTrue(runtime.is_dir())
+
     def test_restart_single_instance_and_graceful_tracker_stop(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as tmp:

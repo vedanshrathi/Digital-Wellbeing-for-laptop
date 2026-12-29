@@ -38,6 +38,45 @@ class _AssetExtractor(HTMLParser):
                 self.js_paths.append(src)
 
 
+def _check_fresh_windows_install(exe: Path, root: Path) -> None:
+    """Exercise the default paths without an existing per-user data directory."""
+    if os.name != "nt":
+        return
+    local = root / "fresh-local-appdata"
+    if local.exists():
+        raise RuntimeError("Fresh install directory unexpectedly exists")
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    env = os.environ.copy()
+    for key in ("WELLBEING_RUNTIME_DIR", "WELLBEING_DB_PATH"):
+        env.pop(key, None)
+    env.update(LOCALAPPDATA=str(local), WELLBEING_PORT=str(port))
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        subprocess.run([str(exe), "start"], env=env, creationflags=flags, check=True, timeout=50)
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            try:
+                with opener.open(f"http://127.0.0.1:{port}/api/health", timeout=3) as response:
+                    health = json.load(response)
+                if health["tracker"] == "running":
+                    break
+            except (OSError, urllib.error.URLError, json.JSONDecodeError):
+                pass
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("Fresh Windows install did not become healthy")
+        if not (local / "DigitalWellbeing" / "runtime").is_dir() or not (
+            local / "DigitalWellbeing" / "wellbeing.db"
+        ).is_file():
+            raise RuntimeError("Fresh install did not create its default data directories")
+        print("Fresh Windows install default paths passed")
+    finally:
+        subprocess.run([str(exe), "stop"], env=env, creationflags=flags, check=True, timeout=50)
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: python tests/packaged_smoke.py PATH_TO_EXECUTABLE")
@@ -158,6 +197,7 @@ def main() -> int:
                     command("stop")
                 except (OSError, subprocess.SubprocessError) as exc:
                     print(f"Warning: packaged supervisor shutdown reported: {exc}", file=sys.stderr)
+        _check_fresh_windows_install(exe, root)
     return 0
 
 

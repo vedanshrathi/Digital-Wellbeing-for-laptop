@@ -480,7 +480,7 @@ def run() -> None:
         if decision and decision["level"] in {"wait", "block"}:
             overlay_request = {"scope": decision["scope"], "target": decision["target"],
                                "level": decision["level"], "hwnd": active.hwnd,
-                               "app": app_display, "parent": my_pid, "updated": time.time()}
+                               "app": app_display, "app_id": app_id, "parent": my_pid, "updated": time.time()}
             db.set_runtime_state("limit_overlay_request", json.dumps(overlay_request))
             command = [sys.executable, "run-overlay"] if getattr(sys, "frozen", False) else [
                 sys.executable, str(Path(__file__).with_name("limit_overlay.py"))]

@@ -22,11 +22,11 @@ Tracking and dashboard data stay on the device. The tracker records foreground a
 - **Block** shows a limit window while the limited app is in the foreground, until local midnight.
 - **Request window close** is a separate opt-in for Block. On Windows it sends a normal close request to the foreground window after a short grace period. Save prompts remain available.
 - Every limit window offers an emergency exit after a 60-second wait. It lifts the selected limit for 15 minutes or until midnight, whichever comes first. Exits can be repeated. The window and Limits screen show the number of completed exits today. Starts and grants are logged locally.
-- The optional limit quiz is off by default and uses three offline questions. It does not unlock limits.
+- **Increase time today** opens a 10-question quiz from a reached timer or the limit window. Get at least 6 correct to add the selected number of minutes to that timer for today. Each answer is locked when selected, and the correct answer appears below the question. A failed attempt can be retried with fresh questions. App and category timers are independent, so both may need extra time. The limit window uses offline questions. Dashboard quizzes use online questions only if you opt in.
 
 The limit window runs in a separate Tk process. On Windows it uses the monitor containing the target window and hides when another app becomes foreground. It installs no keyboard hooks and leaves Task Manager and app switching available. Exclusive full-screen applications may cover the window. If the window crashes, the tracker retries while the limit applies. Protected system apps remain available. If the supervisor gives up restarting the tracker, it sends a warning notification and the dashboard shows that limits are not being enforced. Restart Digital Wellbeing and check Diagnostics.
 
-Reached limits remain in effect for the rest of the local day. You can save weaker settings for tomorrow, and stricter limits take effect when reached. Snooze and override cannot lift a reached limit. Pausing history leaves active limit counters running. Excluding a limited app takes effect the next day. Deleting history remains available and keeps only today's app/time counters needed for active limits until midnight. Local emergency records and existing backups remain.
+Reached limits remain in effect for the rest of the local day unless you earn extra time or use the emergency exit. You can save weaker settings for tomorrow, and stricter limits take effect when reached. Snooze and override cannot lift a reached limit. Pausing history leaves active limit counters running. Excluding a limited app takes effect the next day. Deleting history remains available and keeps only today's app/time counters needed for active limits until midnight. Local emergency records and existing backups remain.
 
 Schema version 7 backs up an existing database before migration. Legacy reminders and focus restrictions map to Remind me, and snooze maps to Make me wait. A legacy graceful-close mode maps to Block with its close preference enabled. Scheduled limits follow the same mapping. Migration backups are stored in a `backups` folder beside the database. A v6 database that already converted a focus restriction to Block has no record of the original mode. Review those Block limits manually.
 
@@ -42,7 +42,7 @@ Schema version 7 backs up an existing database before migration. Legacy reminder
 | Privacy counters and next-day exclusions | `test_privacy_pause_and_exclusion_keep_only_required_counters` |
 | Wait, sleep gaps, restart persistence and scoped emergency grants | `test_wait_sleep_restart_and_emergency_scope` |
 | Midnight and migration backup | `test_midnight_splits_counters_and_clears_old_locks`, `test_v5_migration_backs_up_and_maps_legacy_modes` |
-| Close opt-in and quiz preference | `test_close_opt_in_is_separate_and_revocable`, `test_quiz_is_off_by_default_and_cannot_unlock` |
+| Close opt-in and legacy quiz preference | `test_close_opt_in_is_separate_and_revocable`, `test_quiz_is_off_by_default_and_cannot_unlock` |
 
 ### Local control and limits
 
@@ -138,7 +138,7 @@ python wellbeing_service.py restore --backup "C:\path\to\wellbeing-backup.db" --
 python wellbeing_service.py start
 ```
 
-Normal restore preserves today's higher counters and reached locks. To roll back to a v5 backup for the older application, stop all app processes and use the explicit rollback option.
+Normal restore preserves today's higher counters, reached locks and earned extra time. Schema v8 backs up the database before adding daily quiz extensions. Pending quizzes are invalidated on restore. To roll back to a v5 backup for the older application, stop all app processes and use the explicit rollback option.
 
 ```powershell
 python wellbeing_service.py restore --backup "C:\path\to\v5-backup.db" --confirm RESTORE --rollback-to-v5

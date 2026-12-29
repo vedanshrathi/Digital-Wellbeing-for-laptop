@@ -39,7 +39,7 @@ from config import (
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH: Path = resolve_db_path()
-LATEST_SCHEMA_VERSION = 7
+LATEST_SCHEMA_VERSION = 8
 _shared_connection: ContextVar[sqlite3.Connection | None] = ContextVar("shared_connection", default=None)
 
 
@@ -445,6 +445,20 @@ def _migrate_v7(con: sqlite3.Connection) -> None:
         con.execute(f"UPDATE {table} SET {column}='notify' WHERE {column}='focus_restriction'")
 
 
+def _migrate_v8(con: sqlite3.Connection) -> None:
+    con.execute("""CREATE TABLE IF NOT EXISTS limit_extensions (
+        day TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL,
+        allowed_seconds INTEGER NOT NULL, PRIMARY KEY(day,scope,target))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS limit_quiz_attempts (
+        id INTEGER PRIMARY KEY, day TEXT NOT NULL, created_at TEXT NOT NULL,
+        app_id TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL,
+        minutes INTEGER NOT NULL, questions_json TEXT NOT NULL, answers_json TEXT NOT NULL,
+        submitted INTEGER NOT NULL DEFAULT 0)""")
+    for row in con.execute("SELECT day,app_id,category FROM limit_daily").fetchall():
+        con.execute("UPDATE limit_daily SET category=? WHERE day=? AND app_id=?",
+                    (row["category"].casefold(), row["day"], row["app_id"]))
+
+
 def init_db() -> None:
     """Create/upgrade tables safely and configure WAL mode once."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -495,6 +509,12 @@ def init_db() -> None:
             _migrate_v7(con)
             con.execute("PRAGMA user_version = 7")
             version = 7
+        if version < 8:
+            if not con.in_transaction:
+                con.execute("BEGIN IMMEDIATE")
+            _migrate_v8(con)
+            con.execute("PRAGMA user_version = 8")
+            version = 8
     print(f"[db] Initialised (schema v{version}) -> {DB_PATH}")
 
 
@@ -1388,6 +1408,8 @@ def delete_usage_range(start_date: str, end_date: str) -> dict[str, int]:
                         (start_date, end_date)).rowcount
         q = con.execute("DELETE FROM quiz_attempts WHERE date(created_at, 'localtime') BETWEEN ? AND ?",
                         (start_date, end_date)).rowcount
+        q += con.execute("DELETE FROM limit_quiz_attempts WHERE day BETWEEN ? AND ?",
+                         (start_date, end_date)).rowcount
     return {
         "usage_deleted": u,
         "hourly_deleted": h,
@@ -1407,6 +1429,7 @@ def delete_all_history() -> dict[str, int]:
         e = con.execute("DELETE FROM events").rowcount
         f = con.execute("DELETE FROM focus_sessions").rowcount
         q = con.execute("DELETE FROM quiz_attempts").rowcount
+        q += con.execute("DELETE FROM limit_quiz_attempts").rowcount
     # Reclaim freed SQLite pages so erased records do not linger in free lists on disk.
     if _shared_connection.get() is None:
         vac_con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
@@ -1442,6 +1465,7 @@ def prune_old_data(retention_days: int) -> dict[str, int]:
         e = con.execute("DELETE FROM events WHERE date(created_at, 'localtime') < ?", (cutoff,)).rowcount
         f = con.execute("DELETE FROM focus_sessions WHERE date(started_at, 'localtime') < ?", (cutoff,)).rowcount
         q = con.execute("DELETE FROM quiz_attempts WHERE date(created_at, 'localtime') < ?", (cutoff,)).rowcount
+        q += con.execute("DELETE FROM limit_quiz_attempts WHERE day < ?", (cutoff,)).rowcount
     return {
         "usage_deleted": u,
         "hourly_deleted": h,
@@ -1480,6 +1504,9 @@ def export_all_user_data() -> dict[str, Any]:
                FROM quiz_attempts ORDER BY id ASC"""
         ).fetchall()
         data["quiz_attempts"] = [dict(r) for r in quiz_rows]
+        data["limit_quiz_attempts"] = [dict(r) for r in con.execute(
+            "SELECT * FROM limit_quiz_attempts ORDER BY id")]
+
     return {
         "export_version": 1,
         "schema_version": LATEST_SCHEMA_VERSION,
@@ -1521,7 +1548,7 @@ def validate_backup(path: Path) -> dict[str, int]:
         version = int(con.execute("PRAGMA user_version").fetchone()[0])
         required = {"usage", "usage_hourly", "alerts", "events", "focus_sessions", "app_settings", "runtime_state"}
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if version not in (5, 6, LATEST_SCHEMA_VERSION) or not required.issubset(tables):
+        if version not in (5, 6, 7, LATEST_SCHEMA_VERSION) or not required.issubset(tables):
             raise ValueError("Backup has an unsupported or incomplete schema")
         return {"schema_version": version}
     finally:
@@ -1531,13 +1558,16 @@ def validate_backup(path: Path) -> dict[str, int]:
 def _today_limit_state() -> dict[str, list[dict]]:
     """Capture live daily enforcement state before an offline restore."""
     with get_connection() as con:
-        if int(con.execute("PRAGMA user_version").fetchone()[0]) < 6:
+        version = int(con.execute("PRAGMA user_version").fetchone()[0])
+        if version < 6:
             return {}
         day = date.today().isoformat()
         state = {table: [dict(r) for r in con.execute(f"SELECT * FROM {table} WHERE day=?", (day,))]
                  for table in ("limit_daily", "limit_locks", "limit_waits", "limit_grants")}
         state["limit_audit"] = [dict(r) for r in con.execute(
             "SELECT created_at,action,scope,target FROM limit_audit WHERE date(created_at,'localtime')=?", (day,))]
+        state["limit_extensions"] = ([dict(r) for r in con.execute(
+            "SELECT * FROM limit_extensions WHERE day=?", (day,))] if version >= 8 else [])
         return state
 
 
@@ -1559,6 +1589,11 @@ def _merge_today_limit_state(state: dict[str, list[dict]]) -> None:
             minutes = min(r["minutes"], old["minutes"]) if old else r["minutes"]
             con.execute("INSERT OR REPLACE INTO limit_locks(day,scope,target,minutes,level,close_opt_in) "
                         "VALUES(?,?,?,?,?,?)", (day, r["scope"], r["target"], minutes, mode, r["close_opt_in"]))
+        for r in state["limit_extensions"]:
+            con.execute("INSERT INTO limit_extensions(day,scope,target,allowed_seconds) VALUES(?,?,?,?) "
+                        "ON CONFLICT(day,scope,target) DO UPDATE SET "
+                        "allowed_seconds=max(allowed_seconds,excluded.allowed_seconds)",
+                        (day, r["scope"], r["target"], r["allowed_seconds"]))
         # The live session is authoritative for active grants and countdowns.
         for table in ("limit_waits", "limit_grants"):
             con.execute(f"DELETE FROM {table} WHERE day=?", (day,))
@@ -1607,6 +1642,9 @@ def restore_database(source: Path, backup_dir: Path, *, rollback_to_v5: bool = F
         if not rollback_to_v5:
             init_db()
             _merge_today_limit_state(live_state)
+            # A restored pending quiz must never be reusable for another grant.
+            with get_connection() as con:
+                con.execute("DELETE FROM limit_quiz_attempts WHERE submitted=0")
     return safety
 
 

@@ -57,6 +57,7 @@ class LimitWindow:
         self.key = None
         self.token = None
         self.quiz_window = None
+        self.app_id = None
         self.rect = None
         self.idle_since = time.monotonic()
         root.withdraw()
@@ -83,7 +84,8 @@ class LimitWindow:
         self.progress.pack(pady=8)
         self.uses = ttk.Label(self.frame)
         self.uses.pack(pady=4)
-        self.quiz_button = ttk.Button(self.frame, text="Try an offline quiz", command=self.quiz)
+        self.quiz_button = ttk.Button(self.frame, text="Increase time today · quiz", command=self.quiz)
+        self.quiz_button.pack(pady=5)
         self.exit_button = ttk.Button(self.frame, text="Emergency exit · wait 60 seconds", command=self.emergency)
         self.exit_button.pack(pady=12)
         self.root.after(250, self.tick)
@@ -96,34 +98,107 @@ class LimitWindow:
         if self.key and not self.token:
             try:
                 self.token = limit_policy.emergency_start(self.key[0], self.key[1])
-            except ValueError:
+                self.progress.config(text="Emergency exit started. Keep this window open.")
+                self.exit_button.config(text="Emergency exit in 60 seconds", state="disabled")
+            except (ValueError, sqlite3.Error) as exc:
+                log.exception("Could not start emergency exit")
                 self.token = None
+                self.progress.config(text=f"Could not start emergency exit: {exc}")
 
     def quiz(self):
+        if not self.key or not self.app_id:
+            return
         if self.quiz_window and self.quiz_window.winfo_exists():
             self.quiz_window.lift()
             return
-        from quiz import generate_bodmas_questions
+        import limit_quiz
+        import quiz
+        from config import load_config
 
-        questions = generate_bodmas_questions(count=3)
+        cfg = load_config().quiz
+        scope, target = self.key[:2]
         win = self.quiz_window = tk.Toplevel(self.root)
-        win.title("Offline quiz")
+        win.title("Increase time today")
         win.attributes("-topmost", True)
         frame = ttk.Frame(win, padding=20)
         frame.pack(fill="both", expand=True)
-        answers = []
-        for index, question in enumerate(questions, 1):
-            ttk.Label(frame, text=f"{index}. {question['question']}", wraplength=450).pack(anchor="w", pady=5)
-            var = tk.IntVar(value=-1)
-            answers.append(var)
-            for option, text in enumerate(question["options"]):
-                ttk.Radiobutton(frame, text=str(text), variable=var, value=option).pack(anchor="w")
-        result = ttk.Label(frame)
-        def grade():
-            score = sum(v.get() == q["correct_index"] for v, q in zip(answers, questions, strict=True))
-            result.config(text=f"{score} of 3 correct. Your limit stays in effect.")
-        ttk.Button(frame, text="Check answers", command=grade).pack(pady=8)
-        result.pack()
+        minutes = tk.IntVar(value=min(cfg.default_extra_mins, cfg.max_extra_mins))
+        ttk.Label(frame, text="Extra minutes for today").pack(anchor="w")
+        ttk.Spinbox(frame, from_=1, to=cfg.max_extra_mins, textvariable=minutes, width=8).pack(anchor="w")
+        content = ttk.Frame(frame)
+        content.pack(fill="both", expand=True)
+        state = {}
+
+        def close():
+            win.destroy()
+            if state.get("passed"):
+                self.root.withdraw()
+
+        win.protocol("WM_DELETE_WINDOW", close)
+
+        def show_question():
+            for child in content.winfo_children():
+                child.destroy()
+            index = state["index"]
+            if index == limit_quiz.QUESTION_COUNT:
+                try:
+                    result = limit_quiz.finish(state["id"])
+                except ValueError as exc:
+                    ttk.Label(content, text=str(exc), wraplength=440).pack()
+                    return
+                state["passed"] = result["passed"]
+                ttk.Label(content, text=f"{result['score']}/10 correct. " +
+                          ("Time added for today." if result["passed"] else "Try again with new questions.")).pack(pady=10)
+                if not result["passed"]:
+                    ttk.Button(content, text="Try again", command=start).pack(pady=5)
+                ttk.Button(content, text="Close", command=close).pack(pady=5)
+                return
+            question = state["questions"][index]
+            ttk.Label(content, text=f"Question {index + 1} of 10 · Need 6 correct").pack(anchor="w", pady=8)
+            ttk.Label(content, text=question["question"], wraplength=440).pack(anchor="w", pady=8)
+            feedback = ttk.Label(content, wraplength=440)
+            buttons = []
+
+            def choose(selected):
+                try:
+                    result = limit_quiz.answer(state["id"], index, selected)
+                except ValueError as exc:
+                    feedback.config(text=str(exc))
+                    return
+                for button in buttons:
+                    button.config(state="disabled")
+                correct = question["options"][result["correct_index"]]
+                feedback.config(text=("Correct. " if result["is_correct"] else "Incorrect. ") +
+                                f"Correct answer: {correct}. {result['explanation']}")
+                feedback.pack(anchor="w", pady=8)
+                ttk.Button(content, text="Continue", command=advance).pack(anchor="w", pady=5)
+
+            def advance():
+                state["index"] += 1
+                show_question()
+
+            for i, option in enumerate(question["options"]):
+                button = ttk.Button(content, text=str(option), command=lambda i=i: choose(i))
+                button.pack(fill="x", pady=2)
+                buttons.append(button)
+
+        def start():
+            try:
+                amount = int(minutes.get())
+                if not 1 <= amount <= cfg.max_extra_mins:
+                    raise ValueError("Choose a valid number of minutes.")
+                questions = quiz.generate_bodmas_questions(count=limit_quiz.QUESTION_COUNT)
+                attempt = limit_quiz.start(self.app_id, scope, target, amount, questions)
+            except (ValueError, tk.TclError, sqlite3.Error) as exc:
+                for child in content.winfo_children():
+                    child.destroy()
+                ttk.Label(content, text=str(exc), wraplength=440).pack()
+                ttk.Button(content, text="Try again", command=start).pack()
+                return
+            state.update(id=attempt["attempt_id"], questions=attempt["questions"], index=0)
+            show_question()
+
+        ttk.Button(content, text="Start 10-question quiz", command=start).pack(pady=10)
 
     def position(self, hwnd):
         rect = monitor_rect(hwnd)
@@ -155,6 +230,7 @@ class LimitWindow:
                     return
             else:
                 self.idle_since = time.monotonic()
+                self.app_id = req.get("app_id") or (req["target"] if req["scope"] == "app" else None)
                 key = (req["scope"], req["target"], req["level"])
                 if key != self.key:
                     self.key, self.token = key, None
@@ -184,14 +260,12 @@ class LimitWindow:
                     self.message.config(text="Take a slow breath and pause." if key[2] == "wait"
                                         else "Your limit is reached. It stays in place until midnight.")
                     self.position(target)
-                    self.root.deiconify()
-                    if db.get_user_setting("limit_quiz_enabled", False):
-                        self.quiz_button.pack(pady=5, before=self.exit_button)
-                    else:
-                        self.quiz_button.pack_forget()
+                    # Repeated deiconification on Windows can interrupt mouse interaction.
+                    if self.root.state() == "withdrawn":
+                        self.root.deiconify()
                     if wait:
                         self.progress.config(text=f"Continue in {int(wait['remaining'] + 0.99)} seconds")
-                    else:
+                    elif not self.token:
                         self.progress.config(text="")
                     if self.token:
                         state = limit_policy.emergency_step(self.token)
@@ -201,11 +275,13 @@ class LimitWindow:
                             self.token = None
                             self.root.withdraw()
                     else:
-                        self.exit_button.config(text="Emergency exit · wait 60 seconds")
+                        if self.exit_button.cget("text") != "Emergency exit · wait 60 seconds" or self.exit_button.instate(["disabled"]):
+                            self.exit_button.config(state="normal", text="Emergency exit · wait 60 seconds")
         except (ValueError, KeyError, OSError, sqlite3.Error, psutil.Error, tk.TclError, WIN32_ERROR):
             log.exception("Could not update limit window")
-            self.root.withdraw()
             self.token = None
+            self.exit_button.config(state="normal", text="Emergency exit · wait 60 seconds")
+            self.progress.config(text="The limit window could not update. Please try again.")
         self.root.after(250, self.tick)
 
 

@@ -81,6 +81,7 @@ function renderLimits() {
           <span class="toggle-track"></span><span class="toggle-thumb"></span>
         </label>
         <label><input type="checkbox" ${l.close_opt_in && l.enforcement_mode === 'block' ? 'checked' : ''} ${l.enforcement_mode !== 'block' ? 'disabled' : ''} data-idx="${idx}" data-field="close_opt_in"> Request window close</label>
+        ${l.limit_reached ? `<button type="button" class="btn btn-accent btn-sm" data-extend-limit="${esc(l.app_id || l.app_name)}">Increase time today</button>` : ''}
         ${l.is_new || l.limit_reached ? '' : `<button type="button" class="btn btn-danger btn-sm" data-remove-limit="${esc(l.app_id || l.app_name)}" title="Delete timer">Del</button>`}
       </div>
     </div>`;
@@ -91,6 +92,8 @@ function renderLimits() {
   const el = document.getElementById('limits-list');
   if (!el) return;
   el.addEventListener('click', (evt) => {
+    const extend = evt.target.closest('button[data-extend-limit]');
+    if (extend) { openQuizModal(extend.dataset.extendLimit); return; }
     const presetBtn = evt.target.closest('button[data-preset]');
     if (presetBtn) {
       applyPreset(Number(presetBtn.dataset.idx), Number(presetBtn.dataset.preset));

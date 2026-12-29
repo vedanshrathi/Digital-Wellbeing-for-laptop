@@ -57,7 +57,7 @@ def _service_marker(name: str) -> str:
 
 
 def _ensure_runtime_dir() -> None:
-    RUNTIME_DIR.mkdir(exist_ok=True)
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _now() -> str:

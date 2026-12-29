@@ -77,7 +77,8 @@ def refresh(now: datetime | None = None) -> list[dict]:
     local = now or datetime.now()
     day = _day(local)
     with db.policy_transaction() as con:
-        for table in ("limit_daily", "limit_locks", "limit_waits", "limit_grants", "limit_emergencies"):
+        for table in ("limit_daily", "limit_locks", "limit_waits", "limit_grants", "limit_emergencies",
+                      "limit_extensions"):
             con.execute(f"DELETE FROM {table} WHERE day<>?", (day,))
         _import_missing_usage(con, day)
         daily = con.execute("SELECT * FROM limit_daily WHERE day=?", (day,)).fetchall()
@@ -135,12 +136,56 @@ def decisions_for(app: str, now: datetime | None = None) -> list[dict]:
         matching = [lock for lock in locks if (lock["scope"], lock["target"]) not in grants
                     and ((lock["scope"] == "app" and lock["target"] == app_id)
                          or (lock["scope"] == "category" and lock["target"] == category))]
+        matching = [lock for lock in matching if not _has_quiz_time(con, day, lock["scope"], lock["target"])]
         # Closing is always revocable, even while the block remains latched.
         close_enabled = any(x["app_id"] == app_id and x["enabled"] and x["close_opt_in"]
                             and level(x["enforcement_mode"]) == "block" for x in db.get_all_limits())
         for lock in matching:
             lock["close_opt_in"] = bool(lock["close_opt_in"] and close_enabled and lock["scope"] == "app")
         return matching
+
+
+def active_locks() -> list[dict]:
+    """Reached locks excluding time added by a passed quiz."""
+    with db.policy_transaction() as con:
+        day = _day()
+        return [r for r in refresh() if not _has_quiz_time(con, day, r["scope"], r["target"])]
+
+
+def allowed_app_seconds(app: str, default_seconds: int) -> int:
+    with db.get_connection() as con:
+        row = con.execute("SELECT allowed_seconds FROM limit_extensions WHERE day=? AND scope='app' AND target=?",
+                          (_day(), normalize_app_id(app))).fetchone()
+        return max(default_seconds, row["allowed_seconds"] if row else 0)
+
+
+def _scope_seconds(con, day: str, scope: str, target: str) -> int:
+    column = "app_id" if scope == "app" else "category"
+    return int(con.execute(f"SELECT COALESCE(SUM(seconds),0) FROM limit_daily WHERE day=? AND {column}=?",
+                           (day, target)).fetchone()[0])
+
+
+def _has_quiz_time(con, day: str, scope: str, target: str) -> bool:
+    row = con.execute("SELECT allowed_seconds FROM limit_extensions WHERE day=? AND scope=? AND target=?",
+                      (day, scope, target)).fetchone()
+    return bool(row and _scope_seconds(con, day, scope, target) < row["allowed_seconds"])
+
+
+def grant_quiz_time(app: str, scope: str, target: str, minutes: int) -> int:
+    """Add usage time to one currently reached limit for the rest of this day."""
+    with db.policy_transaction() as con:
+        matching = next((r for r in decisions_for(app) if r["scope"] == scope and r["target"] == target), None)
+        if not matching or minutes <= 0:
+            raise ValueError("This limit is no longer reached. Start a new quiz when it is reached again.")
+        day = _day()
+        old = con.execute("SELECT allowed_seconds FROM limit_extensions WHERE day=? AND scope=? AND target=?",
+                          (day, scope, target)).fetchone()
+        allowed = max(_scope_seconds(con, day, scope, target), matching["minutes"] * 60,
+                      old["allowed_seconds"] if old else 0) + minutes * 60
+        con.execute("INSERT OR REPLACE INTO limit_extensions(day,scope,target,allowed_seconds) VALUES(?,?,?,?)",
+                    (day, scope, target, allowed))
+        _audit(con, "quiz_time_granted", scope, target)
+        return allowed
 
 
 def is_limited(app: str) -> bool:
