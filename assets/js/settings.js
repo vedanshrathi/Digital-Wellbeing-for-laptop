@@ -10,21 +10,15 @@ async function loadSettings() {
     document.getElementById('startup-setting').hidden = !startup.supported;
     document.getElementById('startup-unavailable').hidden = startup.supported;
     document.getElementById('startup-enabled').checked = startup.enabled;
-    document.getElementById('online-quizzes-enabled').checked = Boolean(settings.online_quizzes_enabled);
-    document.getElementById('gemini-quiz-row').hidden = !settings.gemini_api_key_configured;
-    document.getElementById('gemini-quiz-enabled').checked = Boolean(settings.gemini_quiz_enabled);
-    document.getElementById('gemini-quiz-enabled').disabled = !settings.online_quizzes_enabled;
-    document.getElementById('quiz-preference-status').textContent = settings.gemini_api_key_configured
-      ? 'Online questions and Gemini use are separate, optional settings.'
-      : 'Online questions can use public headlines; Gemini stays off unless you configure an API key.';
+    loadQuizPreferences();
     document.getElementById('excluded-input').value = (settings.excluded_apps || []).join(', ');
     document.getElementById('privacy-summary').innerHTML = `
       <div class="kv-row"><span class="kv-key">Storage</span><span class="kv-val">${esc(privacy.storage_scope)}</span></div>
       <div class="kv-row"><span class="kv-key">Retention policy</span><span class="kv-val">${privacy.retention_days} days</span></div>
       <div class="kv-row"><span class="kv-key">Database size</span><span class="kv-val">${Math.round(privacy.database_size_bytes / 1024)} KB</span></div>
-      <p style="font-size:12px;color:var(--text2);margin-top:10px"><strong>Collected:</strong> ${esc(privacy.collected_data.join('; '))}.</p>
-      <p style="font-size:12px;color:var(--text2);margin-top:6px"><strong>Not collected:</strong> ${esc(privacy.not_collected.join('; '))}.</p>
-      ${Array.isArray(privacy.outbound_network) && privacy.outbound_network.length ? `<p style="font-size:12px;color:var(--text2);margin-top:6px"><strong>Optional outbound requests:</strong> ${esc(privacy.outbound_network.join('; '))}.</p>` : ''}
+      <p data-ui-style="font-size:12px;color:var(--text2);margin-top:10px"><strong>Collected:</strong> ${esc(privacy.collected_data.join('; '))}.</p>
+      <p data-ui-style="font-size:12px;color:var(--text2);margin-top:6px"><strong>Not collected:</strong> ${esc(privacy.not_collected.join('; '))}.</p>
+      ${Array.isArray(privacy.outbound_network) && privacy.outbound_network.length ? `<p data-ui-style="font-size:12px;color:var(--text2);margin-top:6px"><strong>Optional outbound requests:</strong> ${esc(privacy.outbound_network.join('; '))}.</p>` : ''}
     `;
   } catch (e) { toast('Failed to load settings: ' + e.message, true); }
 }
@@ -46,37 +40,7 @@ async function saveStartupPreference() {
 
 
 
-async function saveQuizPreference(key) {
-  const online = document.getElementById('online-quizzes-enabled');
-  const gemini = document.getElementById('gemini-quiz-enabled');
-  const status = document.getElementById('quiz-preference-status');
-  const onlineBefore = key === 'online_quizzes_enabled' ? !online.checked : online.checked;
-  const geminiBefore = gemini.checked;
-  const update = { [key]: key === 'online_quizzes_enabled' ? online.checked : gemini.checked };
-  if (key === 'online_quizzes_enabled' && !online.checked) {
-    update.gemini_quiz_enabled = false;
-    gemini.checked = false;
-  }
-  online.disabled = true;
-  gemini.disabled = true;
-  status.textContent = 'Saving quiz privacy settings…';
-  try {
-    await apiFetch('/settings', { method: 'POST', body: JSON.stringify(update) });
-    gemini.disabled = !online.checked;
-    status.textContent = online.checked
-      ? 'Online questions are on. Network access happens only when you start a quiz.'
-      : 'Online questions are off. Quizzes use offline questions without a connectivity check.';
-    if (gemini.checked) status.textContent += ' Gemini question generation is also on.';
-  } catch (e) {
-    online.checked = onlineBefore;
-    gemini.checked = geminiBefore;
-    gemini.disabled = !online.checked;
-    status.textContent = 'Could not save quiz privacy settings. ' + e.message;
-  } finally {
-    online.disabled = false;
-    if (document.getElementById('gemini-quiz-row').hidden) gemini.disabled = false;
-  }
-}
+
 
 async function checkForUpdates() {
   const button = document.getElementById('update-check-btn');

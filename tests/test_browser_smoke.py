@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -200,7 +201,7 @@ class TestBrowserSmoke(unittest.TestCase):
                 page.locator("#home-bedtime-save").click()
                 page.locator("#home-bedtime-status:has-text('On · 23:00 to 06:30')").wait_for(state="visible", timeout=5000)
 
-                # Reached limit ("Google Chrome": 1200s >= 10m) shows midnight reset & emergency exit, NO Extend/quiz
+                # Reached limits offer the desktop quiz and explain emergency access.
                 chrome_reached_btn = page.locator("#today-app-list button[data-action='open-reached-info'][data-app='Google Chrome']")
                 chrome_reached_btn.wait_for(state="visible", timeout=5000)
                 chrome_reached_btn.click()
@@ -208,9 +209,13 @@ class TestBrowserSmoke(unittest.TestCase):
                 sheet_text = page.locator("#timer-sheet-body").inner_text()
                 self.assertIn("Midnight", sheet_text)
                 self.assertIn("emergency exit", sheet_text.lower())
-                self.assertEqual(page.locator("#timer-sheet-body button:has-text('Extend')").count(), 0)
-                self.assertEqual(page.locator("#timer-sheet-body button:has-text('Quiz')").count(), 0)
-                page.locator("#timer-sheet-body button:has-text('Got it')").click()
+                page.locator("#timer-sheet-body button:has-text('Increase time today')").click()
+                page.locator("#quiz-modal.show").wait_for(state="visible", timeout=5000)
+                page.locator("[data-quiz-extra='10']").click()
+                page.locator("[data-quiz-action='start']").click()
+                page.locator("[data-quiz-opt='0']").first.click()
+                page.locator("#quiz-modal-body:has-text('Correct answer:')").wait_for(state="visible", timeout=5000)
+                page.locator("#quiz-modal button:has-text('Close')").click()
                 page.locator("#timer-sheet-modal").wait_for(state="hidden", timeout=3000)
 
                 # Unreached app ("Code") gets Set timer sheet with Phase 1 names
@@ -360,7 +365,7 @@ class TestBrowserSmoke(unittest.TestCase):
 class TestBrowserSmokeCIStrictness(unittest.TestCase):
     def test_missing_browser_or_playwright_fails_instead_of_skipping_in_ci(self):
         with (patch.dict("os.environ", {"REQUIRE_BROWSER_SMOKE": "1"}, clear=False),
-              patch("test_browser_smoke.sync_playwright", None)):
+              patch.object(sys.modules[__name__], "sync_playwright", None)):
             inst = TestBrowserSmoke("test_all_sections_dialogs_and_main_controls_without_console_errors")
             with self.assertRaises(AssertionError):
                 inst.setUp()

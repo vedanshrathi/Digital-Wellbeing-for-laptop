@@ -73,7 +73,7 @@ async function loadAnalytics(useCustomDates = undefined) {
         return `<div class="app-row">
           <div class="app-meta">
             <div class="app-name-line"><span class="app-name">${esc(c.category)}</span></div>
-            <div class="app-bar-track"><div class="app-bar-fill" style="width:${Math.round(c.seconds/maxC*100)}%;background:${col}"></div></div>
+            <div class="app-bar-track"><div class="app-bar-fill" data-ui-style="width:${Math.round(c.seconds/maxC*100)}%;background:${col}"></div></div>
           </div>
           <div class="app-right"><div class="app-time">${esc(c.formatted)}</div></div>
         </div>`;
@@ -91,7 +91,7 @@ async function loadAnalytics(useCustomDates = undefined) {
         return `<div class="app-row">
           <div class="app-meta">
             <div class="app-name-line"><span class="app-name">${esc(a.app_name)}</span><span class="cat-tag">${esc(a.category)}</span></div>
-            <div class="app-bar-track"><div class="app-bar-fill" style="width:${Math.round(a.seconds/maxA*100)}%;background:${col}"></div></div>
+            <div class="app-bar-track"><div class="app-bar-fill" data-ui-style="width:${Math.round(a.seconds/maxA*100)}%;background:${col}"></div></div>
           </div>
           <div class="app-right"><div class="app-time">${esc(a.formatted)}</div></div>
         </div>`;
@@ -177,7 +177,7 @@ function renderHeatmap(grid) {
     days.forEach(d => {
       const m = map.get(`${d}|${h}`) || 0;
       const lvl = m <= 0 ? 'Idle' : (m / maxMins) < 0.25 ? 'Low' : (m / maxMins) < 0.5 ? 'Moderate' : (m / maxMins) < 0.75 ? 'High' : 'Peak';
-      html += `<td style="padding:2px"><button type="button" class="hm-cell" tabindex="-1" data-date="${esc(d)}" data-hour="${h}" data-mins="${m}" data-lvl="${lvl}" style="background:${colorFor(m)}" aria-label="${esc(d)} ${esc(fmtHour(h))}: ${m}m"></button></td>`;
+      html += `<td data-ui-style="padding:2px"><button type="button" class="hm-cell" tabindex="-1" data-date="${esc(d)}" data-hour="${h}" data-mins="${m}" data-lvl="${lvl}" data-ui-style="background:${colorFor(m)}" aria-label="${esc(d)} ${esc(fmtHour(h))}: ${m}m"></button></td>`;
     });
     html += '</tr>';
   });

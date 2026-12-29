@@ -135,13 +135,13 @@ function renderTodayApps(apps) {
 
     return `<div class="home-app-row">
       <button type="button" class="home-app-main" data-app-detail="${esc(rawName)}">
-        <div class="app-avatar" style="background:${color}22;color:${color}" aria-hidden="true">${esc(abbr(a.app_name))}</div>
+        <div class="app-avatar" data-ui-style="background:${color}22;color:${color}" aria-hidden="true">${esc(abbr(a.app_name))}</div>
         <div class="app-meta">
           <div class="app-name-line">
             <span class="app-name">${esc(a.app_name)}</span>
             <span class="cat-tag">${esc(a.category)}</span>
           </div>
-          <div class="app-bar-track"><div class="app-bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
+          <div class="app-bar-track"><div class="app-bar-fill" data-ui-style="width:${pct}%;background:${barColor}"></div></div>
           <div class="app-limit">${esc(subText)}</div>
         </div>
         <div class="app-right">

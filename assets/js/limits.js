@@ -63,11 +63,11 @@ function renderLimits() {
       ? ' · Reached today (resets at midnight; emergency exit takes 60s in the limit window)'
       : ((l.enabled && lim > 0) ? ` · ${fmt(Math.max(0, lim - used))} left (${pct}%)` : '');
     return `<div class="limit-item" data-app="${esc(l.app_name)}">
-      <div class="app-avatar" style="background:${col}22;color:${col}">${esc(abbr(l.app_name))}</div>
+      <div class="app-avatar" data-ui-style="background:${col}22;color:${col}">${esc(abbr(l.app_name))}</div>
       <div class="app-meta">
         <div class="app-name-line"><span class="app-name">${esc(l.app_name)}</span><span class="cat-tag">${esc(l.category || 'Other')}</span></div>
         <div class="app-limit">Today: ${esc(fmt(used))}${esc(remText)}</div>
-        ${(l.enabled && lim > 0) ? `<div class="limit-mini-bar"><div class="limit-mini-fill" style="width:${pct}%;background:${fillColor}"></div></div>` : ''}
+        ${(l.enabled && lim > 0) ? `<div class="limit-mini-bar"><div class="limit-mini-fill" data-ui-style="width:${pct}%;background:${fillColor}"></div></div>` : ''}
       </div>
       <div class="limit-controls">
         ${[15, 30, 60, 120].map(p => `<button type="button" class="preset-btn ${lim === p && l.enabled ? 'selected' : ''}" data-idx="${idx}" data-preset="${p}">${p}</button>`).join('')}

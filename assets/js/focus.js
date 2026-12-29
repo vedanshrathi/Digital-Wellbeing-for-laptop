@@ -228,7 +228,7 @@ async function loadFocus() {
     else {
       el.innerHTML = data.sessions.slice(0, 10).map(s => `<div class="kv-row">
         <span>${esc(s.label || s.mode)} (${s.duration_mins}m)</span>
-        <span class="kv-val" style="color:${s.completed ? 'var(--accent)' : 'var(--text3)'}">${s.completed ? 'Done' : 'Ended'}</span>
+        <span class="kv-val" data-ui-style="color:${s.completed ? 'var(--accent)' : 'var(--text3)'}">${s.completed ? 'Done' : 'Ended'}</span>
       </div>`).join('');
     }
     const br = settings.break_reminders || {};
@@ -266,10 +266,10 @@ function renderSchedules(schedules) {
   if (!schedules.length) { el.innerHTML = '<div class="empty-state">No schedules configured</div>'; return; }
   el.innerHTML = schedules.map(s => `<div class="kv-row">
     <div>
-      <div style="font-size:13px;font-weight:500">${esc(s.name)} <span class="cat-tag">${esc(s.schedule_type)}</span></div>
+      <div data-ui-style="font-size:13px;font-weight:500">${esc(s.name)} <span class="cat-tag">${esc(s.schedule_type)}</span></div>
       <div class="alert-time">${esc(s.days_of_week)} · ${esc(s.start_time)}–${esc(s.end_time)}${s.app_id ? ` · ${esc(s.app_id)}: ${s.limit_mins ?? 0} min · ${esc(s.level || 'notify')}` : ''}</div>
     </div>
-    <div style="display:flex;gap:6px;align-items:center">
+    <div data-ui-style="display:flex;gap:6px;align-items:center">
       <button type="button" class="btn btn-sm" data-toggle-sched="${s.id}" data-enabled="${!s.enabled}">${s.enabled ? 'On' : 'Off'}</button>
       <button type="button" class="btn btn-danger btn-sm" data-delete-sched="${s.id}">Del</button>
     </div>

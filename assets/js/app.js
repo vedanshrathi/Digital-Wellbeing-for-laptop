@@ -119,8 +119,6 @@ function bindStaticEvents() {
   bind('limit-sort', 'change', renderLimits);
   bind('limit-cat-filter', 'change', renderLimits);
   bind('startup-enabled', 'change', saveStartupPreference);
-  bind('online-quizzes-enabled', 'change', () => saveQuizPreference('online_quizzes_enabled'));
-  bind('gemini-quiz-enabled', 'change', () => saveQuizPreference('gemini_quiz_enabled'));
   bind('home-bedtime-toggle', 'change', (e) => saveHomeBedtime(e.target.checked));
 }
 
