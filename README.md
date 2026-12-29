@@ -1,6 +1,6 @@
 # Digital Wellbeing
 
-A local-first desktop app for tracking screen time, setting app and category limits, and building focus habits. It uses Python, SQLite, Flask/Waitress, and a browser dashboard served from the local app.
+A local-first desktop app for tracking screen time, setting app and category limits, and building focus habits. It uses Python, SQLite, Flask/Waitress, and a Windows desktop window powered by pywebview and WebView2.
 
 ## Features
 
@@ -9,11 +9,11 @@ A local-first desktop app for tracking screen time, setting app and category lim
 - Set per-app and category budgets, schedules, and custom app category rules.
 - Choose Remind me, Make me wait, or Block for each limit.
 - Optionally request a graceful window close with Block. The app never terminates a process.
-- Optionally show a three-question offline quiz in the limit window.
+- Earn extra time through a ten-question quiz in the desktop window.
 - Pause tracking, exclude apps, export data, and create or restore database backups.
 - Start automatically at Windows sign-in and check for signed Windows updates from Settings.
 
-Tracking and dashboard data stay on the device. The tracker records foreground app names and time; it does not record keystrokes, screenshots, or browsing history. Online quiz questions are off by default; with the option off, quizzes use offline arithmetic and make no connectivity check. If enabled in Settings, the app checks Google News and can fetch topic headlines when you start a quiz. Gemini question generation needs a `WELLBEING_LLM_API_KEY` or `GEMINI_API_KEY` environment variable and a separate Settings opt-in; selected headlines are sent to Google Gemini. The updater contacts GitHub only when you manually check for updates.
+Tracking and dashboard data stay on the device. The tracker records foreground app names and time. It does not record keystrokes, screenshots, or browsing history. Current affairs are off by default. If you consent in Settings and select topics, the app checks GitHub for a signed question pack in the background. Quizzes immediately use offline arithmetic when a verified recent pack is unavailable. No Google News or Gemini requests are made. The updater contacts GitHub only when you manually check for updates.
 
 ## How limits work
 
@@ -22,13 +22,14 @@ Tracking and dashboard data stay on the device. The tracker records foreground a
 - **Block** shows a limit window while the limited app is in the foreground, until local midnight.
 - **Request window close** is a separate opt-in for Block. On Windows it sends a normal close request to the foreground window after a short grace period. Save prompts remain available.
 - Every limit window offers an emergency exit after a 60-second wait. It lifts the selected limit for 15 minutes or until midnight, whichever comes first. Exits can be repeated. The window and Limits screen show the number of completed exits today. Starts and grants are logged locally.
-- **Increase time today** opens a 10-question quiz from a reached timer or the limit window. Get at least 6 correct to add the selected number of minutes to that timer for today. Each answer is locked when selected, and the correct answer appears below the question. A failed attempt can be retried with fresh questions. App and category timers are independent, so both may need extra time. The limit window uses offline questions. Dashboard quizzes use online questions only if you opt in.
+- **Increase time today** opens the desktop quiz for the selected app or category timer. Choose 10, 15, 30, or 60 minutes. Answer at least 6 of 10 correctly to add that time until midnight. Answers are locked on submission and feedback appears below each question. Failed attempts can be retried with fresh questions. You can skip at most two questions, which count as incorrect. Reporting a question replaces it without penalty. The emergency exit remains separate.
+- An optional daily cap on earned time applies across all timers. It is off by default and starts at 60 minutes when enabled. Settings also lets you select current-affairs topics, reset learned interests, or delete interest data. Likes, dislikes, and skips influence local recommendations. Correct answers do not.
 
 The limit window runs in a separate Tk process. On Windows it uses the monitor containing the target window and hides when another app becomes foreground. It installs no keyboard hooks and leaves Task Manager and app switching available. Exclusive full-screen applications may cover the window. If the window crashes, the tracker retries while the limit applies. Protected system apps remain available. If the supervisor gives up restarting the tracker, it sends a warning notification and the dashboard shows that limits are not being enforced. Restart Digital Wellbeing and check Diagnostics.
 
 Reached limits remain in effect for the rest of the local day unless you earn extra time or use the emergency exit. You can save weaker settings for tomorrow, and stricter limits take effect when reached. Snooze and override cannot lift a reached limit. Pausing history leaves active limit counters running. Excluding a limited app takes effect the next day. Deleting history remains available and keeps only today's app/time counters needed for active limits until midnight. Local emergency records and existing backups remain.
 
-Schema version 7 backs up an existing database before migration. Legacy reminders and focus restrictions map to Remind me, and snooze maps to Make me wait. A legacy graceful-close mode maps to Block with its close preference enabled. Scheduled limits follow the same mapping. Migration backups are stored in a `backups` folder beside the database. A v6 database that already converted a focus restriction to Block has no record of the original mode. Review those Block limits manually.
+Schema version 9 backs up an existing database before migration. Legacy reminders and focus restrictions map to Remind me, and snooze maps to Make me wait. A legacy graceful-close mode maps to Block with its close preference enabled. Scheduled limits follow the same mapping. Migration backups are stored in a `backups` folder beside the database. A v6 database that already converted a focus restriction to Block has no record of the original mode. Review those Block limits manually.
 
 ### Limit policy test coverage
 
@@ -42,7 +43,7 @@ Schema version 7 backs up an existing database before migration. Legacy reminder
 | Privacy counters and next-day exclusions | `test_privacy_pause_and_exclusion_keep_only_required_counters` |
 | Wait, sleep gaps, restart persistence and scoped emergency grants | `test_wait_sleep_restart_and_emergency_scope` |
 | Midnight and migration backup | `test_midnight_splits_counters_and_clears_old_locks`, `test_v5_migration_backs_up_and_maps_legacy_modes` |
-| Close opt-in and legacy quiz preference | `test_close_opt_in_is_separate_and_revocable`, `test_quiz_is_off_by_default_and_cannot_unlock` |
+| Close opt-in and retired legacy quiz routes | `test_close_opt_in_is_separate_and_revocable`, `test_legacy_quiz_grants_are_retired` |
 
 ### Local control and limits
 
@@ -70,10 +71,10 @@ Use Python 3.11 or newer.
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python wellbeing_service.py start
+python wellbeing_service.py open
 ```
 
-Open <http://127.0.0.1:5000>. To stop the background services:
+The desktop window requires Microsoft Edge WebView2 Evergreen Runtime. Closing the window leaves tracking and limits running. Use **Quit Digital Wellbeing** in Settings to stop them. A second launch focuses the existing window. To stop background services from the command line:
 
 ```powershell
 python wellbeing_service.py status
@@ -96,16 +97,16 @@ Settings includes a Windows account login-startup toggle and an on-demand update
 
 ### Build an unsigned local installer
 
-On Windows, install the project dependencies, PyInstaller, and Inno Setup 7:
+On Windows, install the project dependencies, PyInstaller, and Inno Setup 6:
 
 ```powershell
 python -m pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm --clean --workpath build/ci-work --distpath build/ci-dist packaging/digital_wellbeing.spec
-winget install --id JRSoftware.InnoSetup.7 -e
+winget install --id JRSoftware.InnoSetup -e
 $version = (Get-Content VERSION -Raw).Trim()
 $configVersion = python -c "import tomllib; print(tomllib.load(open('config.toml', 'rb'))['app']['version'])"
 if ($version -ne $configVersion) { throw "config.toml version must match VERSION ($version)." }
-& "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe" "/DAppVersion=$version" "/DSourceDir=..\build\ci-dist" "/DPublisherThumbprint=" packaging/windows_installer.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "/DSourceDir=..\build\ci-dist" "/DPublisherThumbprint=" packaging/windows_installer.iss
 ```
 
 The installer is written to `build\ci-dist\DigitalWellbeingSetup.exe`. Unsigned local builds are for testing and cannot use automatic updates.
@@ -124,7 +125,7 @@ To make a signed build available in the app, publish a GitHub Release for the ma
 
 ## Configuration and data
 
-Edit [config.toml](config.toml) to configure polling and flush intervals, idle timeout, alert thresholds, default limit behavior, retention, app aliases, and default quiz-network policy. `[quiz].online_enabled` and `[quiz].gemini_enabled` both default to `false`. The Settings controls let you opt in for this user. Settings are validated at startup, including the version match with `VERSION`.
+Edit [config.toml](config.toml) to configure polling, idle timeout, alerts, default limits, retention, and app aliases. Settings are validated at startup, including the version match with `VERSION`. Quiz consent and the optional daily cap are stored locally in Settings.
 
 By default, packaged databases, backups, and logs are stored under `%LOCALAPPDATA%\DigitalWellbeing`. Source runs use `.wellbeing-runtime` in the project directory. Keep backup copies secure: they contain usage history, app names, settings, and focus labels.
 
@@ -138,7 +139,7 @@ python wellbeing_service.py restore --backup "C:\path\to\wellbeing-backup.db" --
 python wellbeing_service.py start
 ```
 
-Normal restore preserves today's higher counters, reached locks and earned extra time. Schema v8 backs up the database before adding daily quiz extensions. Pending quizzes are invalidated on restore. To roll back to a v5 backup for the older application, stop all app processes and use the explicit rollback option.
+Normal restore preserves today's higher counters, reached locks and earned extra time. Schema v9 creates a verified backup in the database's sibling `backups` directory before migrating. It preserves existing extensions and records known successful grants in the daily ledger. Normal restore also preserves today's earned-time total. Pending quizzes are invalidated on restore. To roll back to a v5 backup for the older application, stop all app processes and use the explicit rollback option.
 
 ```powershell
 python wellbeing_service.py restore --backup "C:\path\to\v5-backup.db" --confirm RESTORE --rollback-to-v5
@@ -175,7 +176,9 @@ The API is served locally under `/api`. Mutating requests require the `X-Wellbei
 | `/api/health`, `/api/diagnostics` | Service and database health |
 | `/api/today`, `/api/weekly`, `/api/analytics`, `/api/heatmap` | Usage and analytics |
 | `/api/limits`, `/api/category-limits`, `/api/schedules` | Limits, category budgets, and schedules |
-| `/api/focus`, `/api/goals`, `/api/quiz` | Focus sessions, goals, and legacy quiz endpoints |
+| `/api/focus`, `/api/goals` | Focus sessions and goals |
+| `/api/limits/quiz/*` | Start, answer, skip, report, and finish a timer quiz |
+| `/api/quiz/preferences`, `/api/quiz/feedback`, `/api/quiz/interests/reset` | Local consent, topic feedback, and reset |
 | `/api/tracking/pause`, `/api/tracking/resume` | Pause and resume tracking |
 | `/api/privacy/*`, `/api/export` | Backups, deletion, and data export |
 | `/api/startup`, `/api/updates/latest` | Windows login startup and update check |
@@ -187,7 +190,9 @@ api.py                 Local REST API and dashboard server
 autostart.py           Per-user Windows login startup
 config.py / config.toml Validated configuration and defaults
 db.py                  SQLite schema, migrations, and data access
+desktop_ui.py / desktop_identity.py Windows window and local service identity
 digital-wellbeing.html Accessible dashboard
+limit_quiz.py / question_sources.py / quiz_learning.py Quiz policy, signed packs, and local interests
 packaging/             PyInstaller and Inno Setup definitions
 security.py            Local request protection and validation
 services.py            Schedules, focus, break, and category logic
@@ -196,3 +201,42 @@ updates.py             Verified GitHub release updater
 wellbeing_service.py   Background supervisor and CLI
 tests/                 Unit, integration, dashboard, and packaging checks
 ```
+
+## Publishing reviewed question packs
+
+Current affairs require explicit user consent and a selected topic. The app fetches
+`wellbeing-current-affairs-v1.json` and its raw Ed25519 signature
+`wellbeing-current-affairs-v1.json.sig` from the latest GitHub Release. It validates
+the pinned public key, question fields, source links and dates. Questions older
+than 30 days are ignored. A failed refresh uses offline arithmetic. The first quiz
+can use arithmetic while a background refresh runs.
+
+Create a JSON file with `version` set to 1, an ISO `published_at` date, and a
+`questions` array. Each question
+needs a unique `id`, a selected `topic` from india, world, science, technology,
+sports or economy, `question`, four distinct `options`, a zero-based
+`correct_index`, an `explanation`, an ISO `date`, and an HTTPS `source` link.
+Review the facts and source rights before publishing.
+
+On the Windows account holding the publisher key, sign the reviewed file with
+
+```powershell
+python tools/publish_question_pack.py sign --pack wellbeing-current-affairs-v1.json
+```
+
+Attach both files to the latest GitHub Release. The signing key is protected by
+Windows DPAPI under `%LOCALAPPDATA%\DigitalWellbeing\pack-signing`. Keep a secure
+recovery strategy for that Windows account. The public key in
+`pack-public-key.txt` must match the signing key. If the key is lost, create a new
+key on a trusted account and release an app update with the new public key before
+publishing packs. No reviewed pack is included in this repository.
+
+## Desktop behavior
+
+The window uses the loopback Flask service and verifies its per-instance identity.
+WebView2 is installed separately. If it is missing, install the Microsoft
+[Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) and
+reopen the app. Downloads for local exports are enabled. Source links in quiz
+feedback can be copied. Updates and uninstall request a graceful shutdown before
+replacing files and preserve the user data directory. A failed shutdown must be
+resolved before retrying.
