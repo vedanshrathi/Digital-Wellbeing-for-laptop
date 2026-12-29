@@ -1,327 +1,127 @@
-"""Unit and integration tests for the App Limit Quiz Gate (current affairs online / BODMAS offline)."""
-
-from __future__ import annotations
-
+"""Tests for offline questions, signed packs and local interest learning."""
+import io
+import json
 import random
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import api
 import db
-import limit_policy
+import question_sources as sources
 import quiz
-import security
-from security import LocalTokenManager
-
-SAMPLE_RSS_SPORTS = b"""<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0"><channel><title>Sports</title>
-<item><title>India wins dramatic final championship match against Australia - Reuters</title><source>Reuters</source></item>
-<item><title>Manchester City clinches late victory in Premier League thriller - BBC Sport</title><source>BBC Sport</source></item>
-<item><title>Wimbledon announces record prize money for upcoming grass season - ESPN</title><source>ESPN</source></item>
-<item><title>Formula One unveils next generation hybrid power unit regulations - The Guardian</title><source>The Guardian</source></item>
-<item><title>Novak Djokovic advances smoothly into semifinal showdown in Paris - Associated Press</title><source>Associated Press</source></item>
-<item><title>Olympic committee confirms expanded athletics schedule for Los Angeles - Bloomberg</title><source>Bloomberg</source></item>
-<item><title>Barcelona completes transfer signing of rising midfield prodigy - Marca</title><source>Marca</source></item>
-<item><title>NBA introduces revised tournament format ahead of winter showcase - CBS Sports</title><source>CBS Sports</source></item>
-<item><title>Kenya sweeps marathon podium during thrilling city race weekend - Al Jazeera</title><source>Al Jazeera</source></item>
-<item><title>Tokyo baseball club breaks decades old attendance milestone - Kyodo News</title><source>Kyodo News</source></item>
-<item><title>Real Madrid secures crucial European group stage away victory - Sky Sports</title><source>Sky Sports</source></item>
-<item><title>Sydney hosts packed international rugby test match on Saturday - ABC News</title><source>ABC News</source></item>
-</channel></rss>"""
-
-SAMPLE_RSS_OTHER = b"""<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0"><channel><title>Space</title>
-<item><title>Astronomers detect distant rocky exoplanet orbiting red dwarf star - NASA</title><source>NASA</source></item>
-<item><title>European space probe captures sharp images of icy Jupiter moon - ESA</title><source>ESA</source></item>
-<item><title>Telescope observatory discovers rare galaxy cluster forming early - Space.com</title><source>Space.com</source></item>
-<item><title>Solar flare forecast upgraded as active sunspot rotates earthward - Nature</title><source>Nature</source></item>
-</channel></rss>"""
+import quiz_learning as learning
 
 
-class TestQuizUnit(unittest.TestCase):
-    def test_bodmas_questions_exact_and_unique_across_difficulties(self):
-        rng = random.Random(1234)
-        for level in ("easy", "medium", "hard"):
-            qs = quiz.generate_bodmas_questions(count=20, difficulty=level, rng=rng)
-            self.assertEqual(len(qs), 20)
-            for q in qs:
-                self.assertEqual(len(q["options"]), 4)
-                self.assertEqual(len(set(q["options"])), 4, f"Duplicate options in {q}")
-                expr = q["question"].split(":", 1)[1].replace("= ?", "").strip()
-                expected = quiz.safe_eval_arith(expr)
-                self.assertEqual(q["options"][q["correct_index"]], str(expected))
-
-    def test_rss_parsing_and_current_affairs_generation(self):
-        sports = quiz.parse_rss_items(SAMPLE_RSS_SPORTS)
-        other = quiz.parse_rss_items(SAMPLE_RSS_OTHER)
-        self.assertGreaterEqual(len(sports), 10)
-        self.assertFalse(sports[0]["title"].endswith("Reuters"))
-
-        qs = quiz.build_questions_from_rss_items(
-            sports, other, topic_label="Sports", count=10, rng=random.Random(7)
-        )
-        self.assertEqual(len(qs), 10)
-        for q in qs:
-            self.assertEqual(len(q["options"]), 4)
-            self.assertEqual(len(set(q["options"])), 4)
-            self.assertTrue(0 <= q["correct_index"] <= 3)
-
-    def test_malformed_rss_and_offline_fallback(self):
-        self.assertEqual(quiz.parse_rss_items(b"<not valid xml"), [])
-        with patch.object(quiz, "is_internet_connected", return_value=True), patch.object(
-            quiz, "fetch_rss_items", return_value=[]
-        ):
-            res = quiz.generate_quiz(topic="finance", count=10, online_enabled=True)
-        self.assertEqual(res["mode"], "offline_bodmas")
-        self.assertEqual(len(res["questions"]), 10)
-        self.assertIsNotNone(res["fallback_reason"])
-
-    def test_default_quiz_is_offline_without_connectivity_check(self):
-        with patch.object(quiz, "is_internet_connected") as check, patch.object(
-            quiz, "fetch_rss_items"
-        ) as fetch:
-            res = quiz.generate_quiz(count=3)
-        self.assertEqual(res["mode"], "offline_bodmas")
-        self.assertFalse(res["online"])
-        check.assert_not_called()
-        fetch.assert_not_called()
-
-    def test_gemini_generation_requires_separate_opt_in(self):
-        items = [{"title": "A recent headline with enough details for quiz questions", "source": "Test"}]
-        with patch.object(quiz, "fetch_rss_items", side_effect=[items, items, items, items]), patch.object(
-            quiz, "_optional_llm_questions", return_value=None
-        ) as llm, patch.object(quiz, "build_questions_from_rss_items", return_value=[]):
-            quiz.generate_current_affairs_questions("sports", count=2, gemini_enabled=False)
-            llm.assert_not_called()
-            quiz.generate_current_affairs_questions("sports", count=2, gemini_enabled=True)
-            llm.assert_called_once()
-
-    def test_grading_and_validators(self):
-        qs = [{"question": f"Q{i}", "options": ["0", "1", "2", "3"], "correct_index": 2} for i in range(10)]
-        ans_pass = [2] * 7 + [0] * 3
-        ans_fail = [2] * 6 + [0] * 4
-        self.assertTrue(quiz.grade_attempt(qs, ans_pass, 7)["passed"])
-        self.assertFalse(quiz.grade_attempt(qs, ans_fail, 7)["passed"])
-
-        with self.assertRaises(security.ValidationError):
-            security.validate_country_name("<script>alert(1)</script>")
-        with self.assertRaises(security.ValidationError):
-            security.validate_quiz_answers([0, 1], 10)
-        self.assertEqual(security.validate_country_name("  United  Kingdom "), "United Kingdom")
-
-
-class TestQuizIntegration(unittest.TestCase):
+class QuizSourcesTest(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.db_path = Path(self._tmp.name) / "quiz_test.db"
-        db.set_db_path(self.db_path)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(db.set_db_path, db.DB_PATH)
+        db.set_db_path(Path(self.tmp.name) / "quiz.db")
         db.init_db()
-        self.tokens = LocalTokenManager("quiz-test-token")
-        self.app = api.create_app(token_manager=self.tokens, enable_rate_limit=False, require_token=True)
-        self.client = self.app.test_client()
-        self.headers = {"X-Wellbeing-Token": "quiz-test-token"}
 
-        # Seed an already-reached 60m limit on Chrome (65m used)
-        today = date.today().isoformat()
-        with db.get_connection() as con:
-            con.execute(
-                "INSERT INTO usage (app_name, date, seconds, last_seen) VALUES (?, ?, ?, ?)",
-                ("chrome", today, 65 * 60, f"{today}T12:00:00"),
-            )
-        db.upsert_limit("chrome", 60, True, enforcement_mode="notify")
+    def test_math_is_correct_unique_and_safe(self):
+        for level in ("easy", "medium", "hard"):
+            qs = quiz.generate_bodmas_questions(20, level, random.Random(42))
+            self.assertEqual(len({sources.fingerprint(q) for q in qs}), 20)
+            for q in qs:
+                expression = q["question"].split(":", 1)[1].replace("= ?", "").strip()
+                self.assertEqual(q["options"][q["correct_index"]], str(quiz.safe_eval_arith(expression)))
+                self.assertEqual(len(set(q["options"])), 4)
+        with self.assertRaises(ValueError):
+            quiz.safe_eval_arith("__import__('os')")
 
-    def tearDown(self):
-        self._tmp.cleanup()
+    def test_signed_pack_rejects_tampering_and_old_questions(self):
+        key = Ed25519PrivateKey.generate()
+        public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        q = {"id": "sample", "topic": "science", "question": "Which planet is closest to the Sun?",
+             "options": ["Mercury", "Earth", "Mars", "Venus"], "correct_index": 0,
+             "explanation": "Mercury orbits closest to the Sun.", "date": date.today().isoformat(),
+             "source": "https://science.nasa.gov/mercury/"}
+        payload = json.dumps({"version": 1, "published_at": date.today().isoformat(), "questions": [q]}).encode()
+        self.assertEqual(len(sources.validate_pack(payload, key.sign(payload), public)), 1)
+        with self.assertRaises(InvalidSignature):
+            sources.validate_pack(payload + b" ", key.sign(payload), public)
+        q["date"] = (date.today() - timedelta(days=31)).isoformat()
+        payload = json.dumps({"version": 1, "published_at": date.today().isoformat(), "questions": [q]}).encode()
+        self.assertEqual(sources.validate_pack(payload, key.sign(payload), public), [])
+        q["date"] = date.today().isoformat()
+        q["options"] = ["same"] * 4
+        payload = json.dumps({"version": 1, "published_at": date.today().isoformat(), "questions": [q]}).encode()
+        with self.assertRaises(ValueError):
+            sources.validate_pack(payload, key.sign(payload), public)
 
-    def test_reached_limit_keeps_today_decision_after_edits(self):
-        import limit_policy
+    def test_default_offline_never_opens_network(self):
+        with patch("urllib.request.build_opener") as opener:
+            sources.refresh_async()
+            self.assertEqual(sources.cached_questions(), [])
+            self.assertEqual(sources.fresh_question(set(), [])["kind"], "bodmas")
+            opener.assert_not_called()
 
-        self.assertEqual(db.get_schema_version(), db.LATEST_SCHEMA_VERSION)
-        limit_policy.refresh()
-        for payload in (
-            [{"app_name": "chrome", "limit_mins": 90, "enabled": True}],
-            [{"app_name": "chrome", "limit_mins": 60, "enabled": False}],
-            [{"app_name": "chrome", "limit_mins": 0, "enabled": True}],
-        ):
-            response = self.client.post("/api/limits", json=payload, headers=self.headers)
-            self.assertEqual(response.status_code, 200)
-            self.assertIn("policy_notice", response.get_json())
-            self.assertTrue(limit_policy.decisions_for("chrome"))
-        self.assertEqual(self.client.delete("/api/limits/chrome", headers=self.headers).status_code, 200)
-        self.assertTrue(limit_policy.decisions_for("chrome"))
-        for action in ("snooze", "override"):
-            response = self.client.post(f"/api/limits/chrome/{action}", json={"minutes": 5}, headers=self.headers)
-            self.assertEqual(response.status_code, 423)
-        self.client.post("/api/limits", json={"app_name": "chrome", "limit_mins": 45,
-                                            "enforcement_mode": "wait"}, headers=self.headers)
-        self.assertEqual(limit_policy.decisions_for("chrome")[0]["level"], "wait")
+    def test_refresh_validates_and_caches_then_falls_back_on_failure(self):
+        key = Ed25519PrivateKey.generate()
+        public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        q = {"id": "q1", "topic": "science", "question": "Which planet is closest to the Sun?",
+             "options": ["Mercury", "Earth", "Mars", "Venus"], "correct_index": 0,
+             "explanation": "Mercury is closest.", "date": date.today().isoformat(),
+             "source": "https://science.nasa.gov/mercury/"}
+        payload = json.dumps({"version": 1, "published_at": date.today().isoformat(), "questions": [q]}).encode()
+        validate = sources.validate_pack
+        class ImmediateThread:
+            def __init__(self, target, **_kwargs):
+                self.target = target
+            def start(self):
+                self.target()
+        def response(data):
+            result = MagicMock()
+            result.__enter__.return_value = io.BytesIO(data)
+            return result
+        learning.configure(True, ["science"])
+        opener = MagicMock()
+        opener.open.side_effect = [response(payload), response(key.sign(payload))]
+        with (patch.multiple(sources, _running=False, _last_check=-1e9, _status="Not checked"),
+              patch.object(sources.threading, "Thread", ImmediateThread),
+              patch("urllib.request.build_opener", return_value=opener),
+              patch.object(sources, "validate_pack", side_effect=lambda p, s: validate(p, s, public))):
+            sources.refresh_async()
+            self.assertEqual(sources.cached_questions()[0]["id"], "q1")
+            with db.get_connection() as con:
+                self.assertEqual(con.execute("SELECT COUNT(*) FROM quiz_pack_questions").fetchone()[0], 1)
+            sources._last_check = -1e9
+            opener.open.side_effect = [response(payload), response(b"invalid")]
+            sources.refresh_async()
+            self.assertEqual(sources.cached_questions(), [])
+            self.assertEqual(sources.fresh_question(set(), [])["kind"], "bodmas")
 
-    def test_connectivity_check_requires_explicit_online_quiz_opt_in(self):
-        with patch.object(quiz, "is_internet_connected", return_value=False) as connectivity, patch.object(
-            quiz, "fetch_rss_items"
-        ) as fetch:
-            status = self.client.get("/api/quiz/status").get_json()
-            self.assertFalse(status["online_enabled"])
-            self.assertFalse(status["network_checked"])
-            connectivity.assert_not_called()
-            offline = self.client.post(
-                "/api/quiz/start", json={"app_name": "chrome"}, headers=self.headers
-            )
-            self.assertEqual(offline.status_code, 201)
-            self.assertEqual(offline.get_json()["mode"], "offline_bodmas")
-            connectivity.assert_not_called()
-            fetch.assert_not_called()
+    def test_preferences_seeded_sampling_and_reset(self):
+        learning.configure(True, ["science", "sports"])
+        learning.feedback("science", "like")
+        learning.feedback("sports", "less")
+        before = learning.preferences()
+        def sample():
+            rng = random.Random(71)
+            return [learning.choose({"science", "sports", "world"}, rng)[0] for _ in range(100)]
+        self.assertEqual(sample(), sample())
+        self.assertEqual(set(sample()), {"science", "sports"})
+        self.assertEqual(before, learning.preferences())
+        learning.reset()
+        self.assertTrue(all(t["positive"] == t["negative"] == 0 for t in learning.preferences()["topics"]))
+        learning.reset(delete=True)
+        self.assertFalse(learning.preferences()["consent"])
+        with self.assertRaises(ValueError):
+            learning.configure(True, [[]])
 
-            saved = self.client.post(
-                "/api/settings", json={"online_quizzes_enabled": True}, headers=self.headers
-            )
-            self.assertEqual(saved.status_code, 200)
-            status = self.client.get("/api/quiz/status").get_json()
-            self.assertTrue(status["online_enabled"])
-            self.assertFalse(status["network_checked"])
-            connectivity.assert_not_called()
-
-            started = self.client.post(
-                "/api/quiz/start", json={"app_name": "chrome"}, headers=self.headers
-            )
-            self.assertEqual(started.status_code, 201)
-            self.assertIsNotNone(started.get_json()["fallback_reason"])
-            connectivity.assert_called_once()
-
-    def test_gemini_opt_in_requires_online_quizzes_and_an_api_key(self):
-        with patch.object(quiz, "has_llm_api_key", return_value=False):
-            no_online = self.client.post(
-                "/api/settings", json={"gemini_quiz_enabled": True}, headers=self.headers
-            )
-            self.assertEqual(no_online.status_code, 400)
-            self.assertFalse(db.get_user_setting("gemini_quiz_enabled", False))
-
-            db.set_user_setting("online_quizzes_enabled", True)
-            no_key = self.client.post(
-                "/api/settings", json={"gemini_quiz_enabled": True}, headers=self.headers
-            )
-            self.assertEqual(no_key.status_code, 400)
-            self.assertFalse(db.get_user_setting("gemini_quiz_enabled", False))
-
-        with patch.object(quiz, "has_llm_api_key", return_value=True):
-            accepted = self.client.post(
-                "/api/settings", json={"gemini_quiz_enabled": True}, headers=self.headers
-            )
-            self.assertEqual(accepted.status_code, 200)
-            self.assertTrue(db.get_user_setting("gemini_quiz_enabled", False))
-
-    def test_offline_bodmas_pass_extends_today_temp_limit_and_fail_does_not(self):
-        with patch.object(quiz, "is_internet_connected", return_value=False):
-            st = self.client.get("/api/quiz/status").get_json()
-            self.assertFalse(st["online"])
-            self.assertFalse(st["network_checked"])
-            self.assertEqual(st["mode"], "offline_bodmas")
-
-            started = self.client.post(
-                "/api/quiz/start",
-                json={"app_name": "chrome", "requested_extra_mins": 15, "difficulty": "easy"},
-                headers=self.headers,
-            )
-            self.assertEqual(started.status_code, 201)
-            payload = started.get_json()
-            self.assertEqual(payload["mode"], "offline_bodmas")
-            self.assertEqual(len(payload["questions"]), 10)
-            for q in payload["questions"]:
-                self.assertNotIn("correct_index", q)
-
-            # Fail submission: submit wrong answers
-            stored = db.get_quiz_attempt(payload["attempt_id"])
-            wrong = [(q["correct_index"] + 1) % 4 for q in stored["questions"]]
-            fail_resp = self.client.post(
-                f"/api/quiz/{payload['attempt_id']}/submit",
-                json={"answers": wrong},
-                headers=self.headers,
-            )
-            self.assertEqual(fail_resp.status_code, 200)
-            self.assertFalse(fail_resp.get_json()["passed"])
-            self.assertTrue(db.is_app_limit_reached("chrome")["reached"])
-
-            # Start a fresh quiz and pass it
-            started2 = self.client.post(
-                "/api/quiz/start",
-                json={"app_name": "chrome", "requested_extra_mins": 15, "difficulty": "easy"},
-                headers=self.headers,
-            ).get_json()
-            stored2 = db.get_quiz_attempt(started2["attempt_id"])
-            correct = [q["correct_index"] for q in stored2["questions"]]
-
-            pass_resp = self.client.post(
-                f"/api/quiz/{started2['attempt_id']}/submit",
-                json={"answers": correct, "auto_apply": True},
-                headers=self.headers,
-            )
-            self.assertEqual(pass_resp.status_code, 200)
-            pdata = pass_resp.get_json()
-            self.assertTrue(pdata["passed"])
-            self.assertEqual(pdata["score"], 10)
-            self.assertIsNone(pdata["new_limit_mins"])
-            self.assertTrue(limit_policy.decisions_for("chrome"))
-
-            # Duplicate submit rejected
-            dup = self.client.post(
-                f"/api/quiz/{started2['attempt_id']}/submit",
-                json={"answers": correct},
-                headers=self.headers,
-            )
-            self.assertEqual(dup.status_code, 409)
-
-            # Quiz results never lift an already reached limit.
-            self.assertTrue(limit_policy.decisions_for("chrome"))
-
-    def test_online_current_affairs_and_single_use_grant_token(self):
-        db.set_user_setting("online_quizzes_enabled", True)
-        with patch.object(quiz, "is_internet_connected", return_value=True), patch.object(
-            quiz,
-            "fetch_rss_items",
-            side_effect=lambda q, **kw: quiz.parse_rss_items(
-                SAMPLE_RSS_OTHER if "space" in q else SAMPLE_RSS_SPORTS
-            ),
-        ):
-            started = self.client.post(
-                "/api/quiz/start",
-                json={"app_name": "chrome", "requested_extra_mins": 20, "topic": "country", "country": "India"},
-                headers=self.headers,
-            )
-            self.assertEqual(started.status_code, 201)
-            payload = started.get_json()
-            self.assertEqual(payload["mode"], "online_current_affairs")
-            self.assertEqual(payload["topic"], "country:India")
-            self.assertEqual(len(payload["questions"]), 10)
-
-            stored = db.get_quiz_attempt(payload["attempt_id"])
-            correct = [q["correct_index"] for q in stored["questions"]]
-            sub = self.client.post(
-                f"/api/quiz/{payload['attempt_id']}/submit",
-                json={"answers": correct, "auto_apply": False},
-                headers=self.headers,
-            ).get_json()
-            self.assertTrue(sub["passed"])
-            grant = sub["grant_token"]
-            self.assertTrue(grant)
-
-            # Quiz grants cannot bypass a reached limit.
-            ok = self.client.post(
-                "/api/limits/chrome/snooze",
-                json={"minutes": 5, "quiz_grant_token": grant},
-                headers=self.headers,
-            )
-            self.assertEqual(ok.status_code, 423)
-
-            # Replay of same grant is rejected with 423
-            replay = self.client.post(
-                "/api/limits/chrome/override",
-                json={"minutes": 15, "quiz_grant_token": grant},
-                headers=self.headers,
-            )
-            self.assertEqual(replay.status_code, 423)
+    def test_legacy_routes_removed(self):
+        client = api.create_app(enable_rate_limit=False, require_token=False).test_client()
+        for path in ("/api/quiz/status", "/api/quiz/grant", "/api/quiz/generate"):
+            self.assertEqual(client.get(path).status_code, 404)
 
 
 if __name__ == "__main__":

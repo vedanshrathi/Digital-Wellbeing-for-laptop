@@ -24,8 +24,6 @@ class TestConfigAndNormalization(unittest.TestCase):
         self.assertEqual(cfg.server.host, "127.0.0.1")
         self.assertEqual(cfg.app.version, Path(config.VERSION_PATH).read_text(encoding="utf-8").strip())
         self.assertEqual(cfg.enforcement.default_mode, "notify")
-        self.assertFalse(cfg.quiz.online_enabled)
-        self.assertFalse(cfg.quiz.gemini_enabled)
         self.assertLess(cfg.notifications.warning_threshold, cfg.notifications.reminder_threshold)
 
     def test_config_version_must_match_canonical_version_file(self):

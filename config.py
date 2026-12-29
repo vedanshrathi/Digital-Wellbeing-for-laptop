@@ -167,20 +167,6 @@ class LoggingConfig:
 
 
 @dataclass(frozen=True)
-class QuizConfig:
-    enabled: bool = True
-    online_enabled: bool = False
-    gemini_enabled: bool = False
-    question_count: int = 10
-    pass_threshold: int = 7
-    default_extra_mins: int = 15
-    max_extra_mins: int = 60
-    grant_ttl_minutes: int = 10
-    network_timeout_seconds: int = 4
-    retry_cooldown_seconds: int = 0
-
-
-@dataclass(frozen=True)
 class Config:
     app: AppConfig = field(default_factory=AppConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
@@ -189,7 +175,6 @@ class Config:
     enforcement: EnforcementConfig = field(default_factory=EnforcementConfig)
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
-    quiz: QuizConfig = field(default_factory=QuizConfig)
 
 
 def _as_int(value: Any, name: str, minimum: int, maximum: int) -> int:
@@ -305,7 +290,6 @@ def parse_config(raw: dict[str, Any]) -> Config:
     enf_raw = raw.get("enforcement", {})
     prv_raw = raw.get("privacy", {})
     log_raw = raw.get("logging", {})
-    quiz_raw = raw.get("quiz", {})
 
     configured_version = _as_str(app_raw.get("version", APP_VERSION), "app.version")
     if configured_version != APP_VERSION:
@@ -429,23 +413,6 @@ def parse_config(raw: dict[str, Any]) -> Config:
         backup_count=_as_int(log_raw.get("backup_count", 3), "logging.backup_count", 1, 20),
     )
 
-    q_count = _as_int(quiz_raw.get("question_count", 10), "quiz.question_count", 1, 20)
-    q_pass = _as_int(quiz_raw.get("pass_threshold", min(7, q_count)), "quiz.pass_threshold", 1, q_count)
-    q_max_extra = _as_int(quiz_raw.get("max_extra_mins", 60), "quiz.max_extra_mins", 1, 240)
-    q_def_extra = _as_int(quiz_raw.get("default_extra_mins", min(15, q_max_extra)), "quiz.default_extra_mins", 1, q_max_extra)
-    quiz_cfg = QuizConfig(
-        enabled=_as_bool(quiz_raw.get("enabled", True), "quiz.enabled"),
-        online_enabled=_as_bool(quiz_raw.get("online_enabled", False), "quiz.online_enabled"),
-        gemini_enabled=_as_bool(quiz_raw.get("gemini_enabled", False), "quiz.gemini_enabled"),
-        question_count=q_count,
-        pass_threshold=q_pass,
-        default_extra_mins=q_def_extra,
-        max_extra_mins=q_max_extra,
-        grant_ttl_minutes=_as_int(quiz_raw.get("grant_ttl_minutes", 10), "quiz.grant_ttl_minutes", 1, 60),
-        network_timeout_seconds=_as_int(quiz_raw.get("network_timeout_seconds", 4), "quiz.network_timeout_seconds", 1, 10),
-        retry_cooldown_seconds=_as_int(quiz_raw.get("retry_cooldown_seconds", 0), "quiz.retry_cooldown_seconds", 0, 300),
-    )
-
     return Config(
         app=app_cfg,
         server=server_cfg,
@@ -454,7 +421,6 @@ def parse_config(raw: dict[str, Any]) -> Config:
         enforcement=enf_cfg,
         privacy=privacy_cfg,
         logging=logging_cfg,
-        quiz=quiz_cfg,
     )
 
 

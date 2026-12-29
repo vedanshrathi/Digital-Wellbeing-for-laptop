@@ -35,7 +35,7 @@ class TestDailyQuiz(unittest.TestCase):
 
     def start(self):
         response = self.post("start", {"app_name": "game", "scope": "app", "target": "game",
-                                       "requested_extra_mins": 5})
+                                       "requested_extra_mins": 10})
         self.assertEqual(response.status_code, 201, response.get_json())
         return response.get_json()
 
@@ -64,15 +64,15 @@ class TestDailyQuiz(unittest.TestCase):
         self.assertNotEqual(retry["attempt_id"], attempt["attempt_id"])
         passed = self.complete(retry, 6).get_json()
         self.assertTrue(passed["passed"])
-        self.assertEqual(passed["applied_extra_mins"], 5)
+        self.assertEqual(passed["applied_extra_mins"], 10)
         self.assertFalse(policy.decisions_for("game"))
         self.assertFalse(self.client.get("/api/today").get_json()[0]["limit_reached"] if
                          self.client.get("/api/today").get_json() else False)
-        policy.record_seconds("game", 301, datetime.now())
+        policy.record_seconds("game", 601, datetime.now())
         self.assertTrue(policy.decisions_for("game"))
 
     def test_answer_cannot_be_changed_and_scope_must_match(self):
-        self.assertEqual(self.post("start", {"app_name": "game", "scope": "app", "target": "other"}).status_code, 409)
+        self.assertEqual(self.post("start", {"app_name": "game", "scope": "app", "target": "other", "requested_extra_mins": 10}).status_code, 409)
         attempt = self.start()
         self.assertEqual(self.post(f"{attempt['attempt_id']}/answer", {"index": 0, "selected": 0}).status_code, 200)
         self.assertEqual(self.post(f"{attempt['attempt_id']}/answer", {"index": 0, "selected": 1}).status_code, 409)
@@ -80,7 +80,7 @@ class TestDailyQuiz(unittest.TestCase):
     def test_restore_keeps_extension_and_invalidates_pending_quiz(self):
         backup = Path(self.tmp.name) / "old.db"
         db.backup_database(backup)
-        pending = limit_quiz.start("game", "app", "game", 5, quiz.generate_bodmas_questions())
+        pending = limit_quiz.start("game", "app", "game", 10, quiz.generate_bodmas_questions())
         self.complete(self.start(), 6)
         db.restore_database(backup, Path(self.tmp.name) / "backups")
         self.assertFalse(policy.decisions_for("game"))
@@ -92,7 +92,7 @@ class TestDailyQuiz(unittest.TestCase):
             con.execute("DROP TABLE limit_quiz_attempts")
             con.execute("PRAGMA user_version=7")
         db.init_db()
-        self.assertEqual(db.get_schema_version(), 8)
+        self.assertEqual(db.get_schema_version(), db.LATEST_SCHEMA_VERSION)
         self.assertTrue(list((Path(self.tmp.name) / "backups").glob("*.db")))
         self.assertTrue(policy.decisions_for("game"))
 
@@ -102,6 +102,53 @@ class TestDailyQuiz(unittest.TestCase):
         with db.get_connection() as con:
             self.assertEqual(con.execute("SELECT COUNT(*) FROM limit_quiz_attempts").fetchone()[0], 0)
             self.assertEqual(con.execute("SELECT COUNT(*) FROM limit_extensions").fetchone()[0], 1)
+
+    def test_retry_questions_are_fresh_and_report_replaces_without_penalty(self):
+        first, second = self.start(), self.start()
+        self.assertTrue({q["question"] for q in first["questions"]}.isdisjoint(
+            q["question"] for q in second["questions"]))
+        aid = second["attempt_id"]
+        old = second["questions"][0]["question"]
+        replacement = self.post(f"{aid}/report", {"index": 0, "reason": "Unclear question"}).get_json()
+        self.assertNotEqual(replacement["question"], old)
+        self.assertEqual(self.post(f"{aid}/finish").status_code, 409)
+        self.assertEqual(self.post(f"{aid}/skip", {"index": 1}).status_code, 200)
+        self.assertEqual(self.post(f"{aid}/skip", {"index": 2}).status_code, 200)
+        self.assertEqual(self.post(f"{aid}/skip", {"index": 3}).status_code, 409)
+        self.assertEqual(self.post(f"{aid}/answer", {"index": 1, "selected": 0}).status_code, 409)
+
+    def test_daily_cap_rechecked_and_preserved_on_delete_and_restore(self):
+        db.set_user_setting("quiz_cap_enabled", True)
+        db.set_user_setting("quiz_cap_minutes", 10)
+        backup = Path(self.tmp.name) / "before.db"
+        db.backup_database(backup)
+        db.upsert_limit("other", 1, True, "block", "Games")
+        policy.record_seconds("other", 65, datetime.now())
+        a, b = self.start(), limit_quiz.start("other", "app", "other", 10)
+        self.assertTrue(self.complete(a, 6).get_json()["passed"])
+        self.assertEqual(limit_quiz.allowance()["remaining_minutes"], 0)
+        self.assertEqual(self.complete(b, 6).status_code, 409)
+        db.delete_all_history()
+        self.assertEqual(limit_quiz.allowance()["earned_minutes"], 10)
+        db.restore_database(backup, Path(self.tmp.name) / "backups")
+        self.assertEqual(limit_quiz.allowance()["earned_minutes"], 10)
+        self.assertEqual(limit_quiz.allowance()["choices"], [])
+
+    def test_simultaneous_attempt_cannot_be_claimed_after_first_grant(self):
+        first, second = self.start(), self.start()
+        self.assertTrue(self.complete(first, 6).get_json()["passed"])
+        self.assertEqual(self.post(f"{second['attempt_id']}/answer", {"index": 0, "selected": 0}).status_code, 409)
+
+    def test_midnight_expires_pending_quiz(self):
+        from datetime import date, timedelta
+
+        attempt = self.start()
+        class Tomorrow(date):
+            @classmethod
+            def today(cls):
+                return date.today() + timedelta(days=1)
+        with patch.object(limit_quiz, "date", Tomorrow):
+            self.assertEqual(self.post(f"{attempt['attempt_id']}/answer", {"index": 0, "selected": 0}).status_code, 409)
 
 
 class TestLimitWindow(unittest.TestCase):

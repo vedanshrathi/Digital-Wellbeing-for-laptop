@@ -63,18 +63,6 @@ protected_apps = [
     "lockapp",
 ]
 
-[quiz]
-enabled = true
-online_enabled = false
-gemini_enabled = false
-question_count = 10
-pass_threshold = 7
-default_extra_mins = 15
-max_extra_mins = 60
-grant_ttl_minutes = 10
-network_timeout_seconds = 4
-retry_cooldown_seconds = 0
-
 [privacy]
 retention_days = 90
 use_os_data_dir = false

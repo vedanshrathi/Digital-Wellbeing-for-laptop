@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
 import sqlite3
 import subprocess
 import threading
@@ -39,7 +38,8 @@ from flask import (
 import db
 import limit_policy
 import limit_quiz
-import quiz
+import question_sources
+import quiz_learning
 from config import (
     BASE_DIR,
     RUNTIME_DIR,
@@ -56,16 +56,12 @@ from security import (
     rows_to_safe_csv,
     validate_app_name,
     validate_category,
-    validate_country_name,
     validate_date_range,
     validate_days,
     validate_enforcement_mode,
     validate_int_range,
     validate_iso_date,
     validate_limit_item,
-    validate_quiz_answers,
-    validate_quiz_difficulty,
-    validate_quiz_topic,
 )
 from services import (
     VALID_SCHEDULE_TYPES,
@@ -252,7 +248,7 @@ def create_app(
             "default-src 'self'; "
             "script-src 'self'; "
             "script-src-attr 'none'; "
-            "style-src 'self' 'unsafe-inline'; "
+            "style-src 'self'; style-src-attr 'none'; "
             "font-src 'self' data:; "
             "img-src 'self' data:; "
             "connect-src 'self'; "
@@ -583,44 +579,6 @@ def create_app(
 
     # ── Limits & Enforcement Controls ─────────────────────────────────────────
 
-    def _extract_grant_token(body: dict[str, Any] | None = None) -> str | None:
-        tok = request.headers.get("X-Quiz-Grant")
-        if tok:
-            return tok.strip()
-        if isinstance(body, dict) and isinstance(body.get("quiz_grant_token"), str):
-            return body["quiz_grant_token"].strip()
-        return None
-
-    def _quiz_lock_error(app_name: str, state: dict[str, Any]):
-        payload: dict[str, Any] = {
-            "error": (
-                f"Daily limit reached for {app_name}. "
-                f"Pass a {cfg.quiz.question_count}-question quiz to extend or unlock this limit."
-            ),
-            "quiz_required": True,
-            "app_id": state["app_id"],
-            "app_name": app_name,
-            "used_seconds": state["used_seconds"],
-            "limit_mins": state["limit_mins"],
-            "question_count": cfg.quiz.question_count,
-            "pass_threshold": cfg.quiz.pass_threshold,
-        }
-        req_id = getattr(g, "request_id", None)
-        if req_id:
-            payload["request_id"] = req_id
-        return jsonify(payload), 423
-
-    def _is_limit_bypass(existing: dict[str, Any], entry: dict[str, Any]) -> bool:
-        """True if this edit raises, disables, or removes an already-reached limit."""
-        if not existing["reached"]:
-            return False
-        if not entry["enabled"]:
-            return True
-        if entry["limit_mins"] == 0:
-            return True
-        cur_limit = existing["limit_mins"] or 0
-        return entry["limit_mins"] > cur_limit
-
     @flask_app.get("/api/limits")
     def get_limits():
         locks = limit_policy.active_locks()
@@ -701,13 +659,20 @@ def create_app(
         until = db.set_app_override(cleaned, minutes=minutes)
         return jsonify({"app_name": cleaned, "override_until": until})
 
-    # ── Quiz Gate Endpoints (Current Affairs Online / BODMAS Offline) ──────────
+    # The single quiz policy owns every earned-time grant.
+    @flask_app.get("/api/desktop/identity")
+    def desktop_identity_proof():
+        from desktop_identity import proof
+        try:
+            return jsonify({"proof": proof(request.args.get("challenge", ""))})
+        except (OSError, ValueError):
+            return _error("Desktop service identity is unavailable", 503)
 
     @flask_app.get("/api/limits/quiz/options")
     def limit_quiz_options():
         app = validate_app_name(request.args.get("app_name"))
-        return jsonify({"scopes": limit_quiz.options(app), "question_count": limit_quiz.QUESTION_COUNT,
-                        "pass_threshold": limit_quiz.PASS_SCORE})
+        return jsonify({"scopes": limit_quiz.options(app), "question_count": 10,
+                        "pass_threshold": 6, "allowance": limit_quiz.allowance()})
 
     @flask_app.post("/api/limits/quiz/start")
     def limit_quiz_start():
@@ -715,37 +680,20 @@ def create_app(
         if not isinstance(body, dict):
             return _error("JSON object required")
         app = validate_app_name(body.get("app_name"))
-        scope, target = body.get("scope"), body.get("target")
-        if not any(r["scope"] == scope and r["target"] == target for r in limit_quiz.options(app)):
-            return _error("This limit is no longer reached", 409)
-        minutes = validate_int_range(body.get("requested_extra_mins", cfg.quiz.default_extra_mins),
-                                     "requested_extra_mins", 1, cfg.quiz.max_extra_mins)
-        topic = validate_quiz_topic(body.get("topic"), quiz.TOPIC_IDS)
-        country = validate_country_name(body.get("country"))
-        difficulty = validate_quiz_difficulty(body.get("difficulty"), default="medium")
-        if topic == "country" and not country:
-            return _error("Please select or enter a country")
-        generated = quiz.generate_quiz(
-            topic=topic, country=country, difficulty=difficulty, count=limit_quiz.QUESTION_COUNT,
-            timeout=cfg.quiz.network_timeout_seconds,
-            online_enabled=bool(db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled)),
-            gemini_enabled=bool(db.get_user_setting("gemini_quiz_enabled", cfg.quiz.gemini_enabled))
-            and quiz.has_llm_api_key(),
-        )
+        minutes = validate_int_range(body.get("requested_extra_mins"), "requested_extra_mins", 1, 60)
+        question_sources.refresh_async()
         try:
-            attempt = limit_quiz.start(app, scope, target, minutes, generated["questions"])
+            return jsonify(limit_quiz.start(app, body.get("scope"), body.get("target"), minutes)), 201
         except ValueError as exc:
             return _error(str(exc), 409)
-        return jsonify({**attempt, "topic_label": generated["topic_label"],
-                        "fallback_reason": generated["fallback_reason"]}), 201
 
     @flask_app.post("/api/limits/quiz/<int:attempt_id>/answer")
     def limit_quiz_answer(attempt_id: int):
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
             return _error("JSON object required")
-        index = validate_int_range(body.get("index"), "index", 0, limit_quiz.QUESTION_COUNT - 1)
-        selected = validate_int_range(body.get("selected"), "selected", 0, 20)
+        index = validate_int_range(body.get("index"), "index", 0, 9)
+        selected = validate_int_range(body.get("selected"), "selected", 0, 3)
         try:
             return jsonify(limit_quiz.answer(attempt_id, index, selected))
         except ValueError as exc:
@@ -758,161 +706,71 @@ def create_app(
         except ValueError as exc:
             return _error(str(exc), 409)
 
-    @flask_app.get("/api/quiz/status")
-    def quiz_status():
-        online_enabled = bool(db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled))
-        gemini_enabled = bool(db.get_user_setting("gemini_quiz_enabled", cfg.quiz.gemini_enabled))
-        gemini_available = quiz.has_llm_api_key()
-        return jsonify(
-            {
-                "enabled": cfg.quiz.enabled,
-                "online_enabled": online_enabled,
-                "online": online_enabled,
-                "network_checked": False,
-                "gemini_available": gemini_available,
-                "gemini_enabled": gemini_enabled and gemini_available,
-                "mode": "online_current_affairs" if online_enabled else "offline_bodmas",
-                "question_count": cfg.quiz.question_count,
-                "pass_threshold": cfg.quiz.pass_threshold,
-                "default_extra_mins": cfg.quiz.default_extra_mins,
-                "max_extra_mins": cfg.quiz.max_extra_mins,
-                "grant_ttl_minutes": cfg.quiz.grant_ttl_minutes,
-                "topics": quiz.TOPICS,
-                "countries": quiz.SUGGESTED_COUNTRIES,
-                "stats": db.get_quiz_stats(limit=10),
-            }
-        )
+    @flask_app.post("/api/limits/quiz/<int:attempt_id>/skip")
+    def limit_quiz_skip(attempt_id: int):
+        body = request.get_json(silent=True) or {}
+        index = validate_int_range(body.get("index"), "index", 0, 9)
+        try:
+            return jsonify(limit_quiz.skip(attempt_id, index))
+        except ValueError as exc:
+            return _error(str(exc), 409)
 
-    @flask_app.get("/api/quiz/history")
-    def quiz_history():
-        return jsonify(db.get_quiz_stats(limit=25))
+    @flask_app.post("/api/limits/quiz/<int:attempt_id>/report")
+    def limit_quiz_report(attempt_id: int):
+        body = request.get_json(silent=True) or {}
+        index = validate_int_range(body.get("index"), "index", 0, 9)
+        try:
+            return jsonify(limit_quiz.report(attempt_id, index, body.get("reason")))
+        except ValueError as exc:
+            return _error(str(exc), 409)
 
-    @flask_app.post("/api/quiz/start")
-    def quiz_start():
+    @flask_app.get("/api/quiz/preferences")
+    def quiz_preferences():
+        return jsonify({**quiz_learning.preferences(), "allowance": limit_quiz.allowance(),
+                        "pack_status": question_sources.status()})
+
+    @flask_app.post("/api/quiz/preferences")
+    def save_quiz_preferences():
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
             return _error("JSON object required")
-        app_name = validate_app_name(body.get("app_name"))
-        extra_mins = validate_int_range(
-            body.get("requested_extra_mins", cfg.quiz.default_extra_mins),
-            "requested_extra_mins",
-            1,
-            cfg.quiz.max_extra_mins,
-        )
-        topic = validate_quiz_topic(body.get("topic"), quiz.TOPIC_IDS)
-        country = validate_country_name(body.get("country"))
-        difficulty = validate_quiz_difficulty(body.get("difficulty"), default="medium")
+        try:
+            with db.policy_transaction():
+                prefs = quiz_learning.configure(body.get("consent"), body.get("topics"))
+                enabled = body.get("cap_enabled", False)
+                if not isinstance(enabled, bool):
+                    raise TypeError("Invalid daily cap setting")
+                cap = validate_int_range(body.get("cap_minutes", 60), "cap_minutes", 10, 1440)
+                db.set_user_setting("quiz_cap_enabled", enabled)
+                db.set_user_setting("quiz_cap_minutes", cap)
+            if prefs["consent"]:
+                question_sources.refresh_async()
+            return jsonify({**prefs, "allowance": limit_quiz.allowance()})
+        except (ValueError, TypeError) as exc:
+            return _error(str(exc))
 
-        if topic == "country" and not country:
-            return _error("Please select or enter a country for Country Affairs")
-
-        generated = quiz.generate_quiz(
-            topic=topic,
-            country=country,
-            difficulty=difficulty,
-            count=cfg.quiz.question_count,
-            timeout=cfg.quiz.network_timeout_seconds,
-            online_enabled=bool(db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled)),
-            gemini_enabled=(
-                bool(db.get_user_setting("gemini_quiz_enabled", cfg.quiz.gemini_enabled))
-                and quiz.has_llm_api_key()
-            ),
-        )
-        attempt = db.create_quiz_attempt(
-            app_name,
-            mode=generated["mode"],
-            topic=generated["topic"],
-            difficulty=generated["difficulty"],
-            requested_extra_mins=extra_mins,
-            questions=generated["questions"],
-            pass_threshold=cfg.quiz.pass_threshold,
-        )
-        return jsonify(
-            {
-                **attempt,
-                "topic_label": generated["topic_label"],
-                "online": generated["online"],
-                "fallback_reason": generated["fallback_reason"],
-            }
-        ), 201
-
-    @flask_app.post("/api/quiz/<int:attempt_id>/submit")
-    @protect_limits
-    def quiz_submit(attempt_id: int):
+    @flask_app.post("/api/quiz/feedback")
+    def quiz_feedback():
         body = request.get_json(silent=True) or {}
-        if not isinstance(body, dict):
-            return _error("JSON object required")
+        try:
+            quiz_learning.feedback(body.get("topic"), body.get("signal"))
+            return jsonify({"ok": True})
+        except ValueError as exc:
+            return _error(str(exc))
 
-        attempt = db.get_quiz_attempt(attempt_id)
-        if attempt is None:
-            return _error("Quiz attempt not found", 404)
-        if attempt["submitted_at"] is not None:
-            return _error("This quiz attempt has already been submitted", 409)
+    @flask_app.post("/api/quiz/interests/reset")
+    def reset_quiz_interests():
+        body = request.get_json(silent=True) or {}
+        quiz_learning.reset(delete=body.get("delete") is True)
+        return jsonify(quiz_learning.preferences())
 
-        answers = validate_quiz_answers(body.get("answers"), expected_count=len(attempt["questions"]))
-        graded = quiz.grade_attempt(
-            attempt["questions"],
-            answers,
-            pass_threshold=int(attempt["pass_threshold"]),
-        )
-
-        grant_token: str | None = None
-        grant_expires_at: str | None = None
-        new_limit_mins: int | None = None
-        applied_extra_mins = 0
-        grant_used_auto = False
-
-        if graded["passed"]:
-            grant_token = secrets.token_urlsafe(24)
-            expires_dt = datetime.now(UTC) + timedelta(minutes=cfg.quiz.grant_ttl_minutes)
-            grant_expires_at = expires_dt.isoformat(timespec="seconds").replace("+00:00", "Z")
-            auto_apply = bool(body.get("auto_apply", True)) and not limit_policy.decisions_for(attempt["app_name"])
-            saved = db.finalize_quiz_attempt(
-                attempt_id,
-                answers=answers,
-                score=graded["score"],
-                passed=True,
-                grant_token=grant_token,
-                grant_expires_at=grant_expires_at,
-            )
-            if not saved:
-                return _error("This quiz attempt has already been submitted", 409)
-
-            if auto_apply:
-                db.consume_quiz_grant(attempt["app_name"], grant_token)
-                grant_used_auto = True
-                applied_extra_mins = int(attempt["requested_extra_mins"])
-                new_limit_mins = db.extend_today_temp_limit(attempt["app_name"], applied_extra_mins)
-                db.publish_event(
-                    event_type="status",
-                    app_name=attempt["app_name"],
-                    level="info",
-                    title=f"{attempt['app_name']} extended (+{applied_extra_mins}m)",
-                    body=f"Passed quiz ({graded['score']}/{graded['total_questions']}). Today's limit is now {new_limit_mins}m.",
-                )
-        else:
-            saved = db.finalize_quiz_attempt(
-                attempt_id,
-                answers=answers,
-                score=graded["score"],
-                passed=False,
-                grant_token=None,
-                grant_expires_at=None,
-            )
-            if not saved:
-                return _error("This quiz attempt has already been submitted", 409)
-
-        return jsonify(
-            {
-                "attempt_id": attempt_id,
-                "app_name": attempt["app_name"],
-                **graded,
-                "applied_extra_mins": applied_extra_mins,
-                "new_limit_mins": new_limit_mins,
-                "grant_token": None if grant_used_auto else grant_token,
-                "grant_expires_at": None if grant_used_auto else grant_expires_at,
-            }
-        )
+    @flask_app.post("/api/desktop/quit")
+    def request_desktop_quit():
+        from desktop_identity import ui_running
+        if not ui_running():
+            return _error("The desktop window is not running", 409)
+        db.set_runtime_state("desktop_quit_requested", "1")
+        return jsonify({"requested": True})
 
     # ── Alerts & Cross-Process SSE ────────────────────────────────────────────
 
@@ -1066,14 +924,6 @@ def create_app(
                 "aliases": db.get_user_setting("aliases", {}),
                 "theme": db.get_user_setting("theme", "dark"),
                 "onboarding_done": bool(db.get_user_setting("onboarding_done", False)),
-                "limit_quiz_enabled": bool(db.get_user_setting("limit_quiz_enabled", False)),
-                "online_quizzes_enabled": bool(
-                    db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled)
-                ),
-                "gemini_quiz_enabled": bool(
-                    db.get_user_setting("gemini_quiz_enabled", cfg.quiz.gemini_enabled)
-                ) and quiz.has_llm_api_key(),
-                "gemini_api_key_configured": quiz.has_llm_api_key(),
                 "defaults": {
                     "idle_timeout_minutes": cfg.tracking.idle_timeout_minutes,
                     "retention_days": cfg.privacy.retention_days,
@@ -1091,18 +941,6 @@ def create_app(
         if not isinstance(body, dict):
             return _error("JSON object required")
         updated = {}
-        for key in ("online_quizzes_enabled", "gemini_quiz_enabled", "limit_quiz_enabled"):
-            if key in body and not isinstance(body[key], bool):
-                return _error(f"'{key}' must be a boolean")
-        requested_online = body.get(
-            "online_quizzes_enabled",
-            bool(db.get_user_setting("online_quizzes_enabled", cfg.quiz.online_enabled)),
-        )
-        if body.get("gemini_quiz_enabled") is True:
-            if not requested_online:
-                return _error("Enable online quiz questions before enabling Gemini")
-            if not quiz.has_llm_api_key():
-                return _error("Configure WELLBEING_LLM_API_KEY or GEMINI_API_KEY before enabling Gemini")
         if "excluded_apps" in body:
             raw_list = body["excluded_apps"]
             if not isinstance(raw_list, list) or not all(isinstance(x, str) for x in raw_list):
@@ -1140,20 +978,6 @@ def create_app(
             val = bool(body["onboarding_done"])
             db.set_user_setting("onboarding_done", val)
             updated["onboarding_done"] = val
-        if "online_quizzes_enabled" in body:
-            val = body["online_quizzes_enabled"]
-            db.set_user_setting("online_quizzes_enabled", val)
-            updated["online_quizzes_enabled"] = val
-            if not val:
-                db.set_user_setting("gemini_quiz_enabled", False)
-                updated["gemini_quiz_enabled"] = False
-        if "limit_quiz_enabled" in body:
-            db.set_user_setting("limit_quiz_enabled", body["limit_quiz_enabled"])
-            updated["limit_quiz_enabled"] = body["limit_quiz_enabled"]
-        if "gemini_quiz_enabled" in body:
-            val = body["gemini_quiz_enabled"]
-            db.set_user_setting("gemini_quiz_enabled", val)
-            updated["gemini_quiz_enabled"] = val
         return jsonify({"updated": updated})
 
     # ── Schedules, Category Limits, Category Rules & App Drill-Down ───────────
@@ -1358,8 +1182,7 @@ def create_app(
                     "User accounts, emails, or telemetry analytics",
                 ],
                 "outbound_network": [
-                    "Google News RSS (only after online quiz questions are enabled in Settings and a quiz is started)",
-                    "Gemini API (only after online questions and Gemini are enabled in Settings and an API key is configured)",
+                    "GitHub question packs (only after current affairs consent)",
                     "GitHub Releases API (only when manually checking for updates)",
                 ],
                 "retention_days": cfg.privacy.retention_days,
@@ -1549,6 +1372,7 @@ app = create_app()
 def main() -> None:
     cfg = load_config()
     db.init_db()
+    question_sources.refresh_async()
     host = cfg.server.host
     port = cfg.server.port
     server_app = create_app(expected_port=port)

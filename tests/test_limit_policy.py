@@ -179,10 +179,9 @@ class TestLimitPolicy(unittest.TestCase):
         with closing(sqlite3.connect(backups[-1])) as con:
             self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 5)
 
-    def test_quiz_is_off_by_default_and_cannot_unlock(self):
-        self.assertFalse(self.client.get("/api/settings").get_json()["limit_quiz_enabled"])
-        self.assertEqual(self.post("/settings", {"limit_quiz_enabled": True}).status_code, 200)
-        self.assertTrue(self.client.get("/api/settings").get_json()["limit_quiz_enabled"])
+    def test_legacy_quiz_grants_are_retired(self):
+        self.assertFalse(self.client.get("/api/quiz/preferences").get_json()["consent"])
+        self.assertEqual(self.post("/quiz/grant", {}).status_code, 404)
         self.assert_latched()
 
     def test_focus_restrictions_migrate_to_reminders_including_schedules(self):

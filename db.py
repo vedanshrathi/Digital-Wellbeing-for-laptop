@@ -39,7 +39,7 @@ from config import (
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH: Path = resolve_db_path()
-LATEST_SCHEMA_VERSION = 8
+LATEST_SCHEMA_VERSION = 9
 _shared_connection: ContextVar[sqlite3.Connection | None] = ContextVar("shared_connection", default=None)
 
 
@@ -459,6 +459,48 @@ def _migrate_v8(con: sqlite3.Connection) -> None:
                     (row["category"].casefold(), row["day"], row["app_id"]))
 
 
+def _migrate_v9(con: sqlite3.Connection) -> None:
+    import hashlib
+    import uuid
+
+    if "grant_id" not in _table_columns(con, "limit_quiz_attempts"):
+        con.execute("ALTER TABLE limit_quiz_attempts ADD COLUMN grant_id TEXT")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS quiz_attempt_grant_id ON limit_quiz_attempts(grant_id)")
+    for sql in (
+        """CREATE TABLE IF NOT EXISTS quiz_grants (
+            grant_id TEXT PRIMARY KEY, day TEXT NOT NULL, scope TEXT NOT NULL,
+            target TEXT NOT NULL, minutes INTEGER NOT NULL CHECK(minutes > 0))""",
+        """CREATE TABLE IF NOT EXISTS quiz_seen (
+            fingerprint TEXT PRIMARY KEY, day TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS quiz_reports (
+            fingerprint TEXT PRIMARY KEY, reason TEXT NOT NULL, day TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS quiz_interests (
+            topic TEXT PRIMARY KEY, selected INTEGER NOT NULL DEFAULT 0,
+            positive INTEGER NOT NULL DEFAULT 0, negative INTEGER NOT NULL DEFAULT 0)""",
+        """CREATE TABLE IF NOT EXISTS quiz_pack_cache (
+            id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL, signature BLOB NOT NULL,
+            fetched_at REAL NOT NULL, version INTEGER NOT NULL, published_at TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS quiz_pack_questions (
+            id TEXT PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL, topic TEXT NOT NULL,
+            question TEXT NOT NULL, options_json TEXT NOT NULL, correct_index INTEGER NOT NULL,
+            explanation TEXT NOT NULL, source TEXT NOT NULL, date TEXT NOT NULL)""",
+    ):
+        con.execute(sql)
+    for row in con.execute("SELECT * FROM limit_quiz_attempts").fetchall():
+        identity = hashlib.sha256((str(row["id"]) + row["created_at"] + row["app_id"]
+                                   + row["questions_json"]).encode()).hexdigest()
+        grant_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "wellbeing-v8:" + identity))
+        con.execute("UPDATE limit_quiz_attempts SET grant_id=? WHERE id=?", (grant_id, row["id"]))
+        for question in json.loads(row["questions_json"]):
+            fingerprint = hashlib.sha256(" ".join(question["question"].casefold().split()).encode()).hexdigest()
+            con.execute("INSERT OR IGNORE INTO quiz_seen VALUES(?,?)", (fingerprint, row["day"]))
+        if row["submitted"]:
+            questions, answers = json.loads(row["questions_json"]), json.loads(row["answers_json"])
+            if sum(a == q["correct_index"] for a, q in zip(answers, questions, strict=True)) >= 6:
+                con.execute("INSERT OR IGNORE INTO quiz_grants VALUES(?,?,?,?,?)",
+                            (grant_id, row["day"], row["scope"], row["target"], row["minutes"]))
+
+
 def init_db() -> None:
     """Create/upgrade tables safely and configure WAL mode once."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -512,9 +554,19 @@ def init_db() -> None:
         if version < 8:
             if not con.in_transaction:
                 con.execute("BEGIN IMMEDIATE")
-            _migrate_v8(con)
-            con.execute("PRAGMA user_version = 8")
-            version = 8
+            version = int(con.execute("PRAGMA user_version").fetchone()[0])
+            if version < 8:
+                _migrate_v8(con)
+                con.execute("PRAGMA user_version = 8")
+                version = 8
+        if version < 9:
+            if not con.in_transaction:
+                con.execute("BEGIN IMMEDIATE")
+            version = int(con.execute("PRAGMA user_version").fetchone()[0])
+            if version < 9:
+                _migrate_v9(con)
+                con.execute("PRAGMA user_version = 9")
+                version = 9
     print(f"[db] Initialised (schema v{version}) -> {DB_PATH}")
 
 
@@ -1410,6 +1462,11 @@ def delete_usage_range(start_date: str, end_date: str) -> dict[str, int]:
                         (start_date, end_date)).rowcount
         q += con.execute("DELETE FROM limit_quiz_attempts WHERE day BETWEEN ? AND ?",
                          (start_date, end_date)).rowcount
+        con.execute("DELETE FROM quiz_seen WHERE day BETWEEN ? AND ? AND day != ?",
+                    (start_date, end_date, date.today().isoformat()))
+        con.execute("DELETE FROM quiz_reports WHERE day BETWEEN ? AND ?", (start_date, end_date))
+        con.execute("DELETE FROM quiz_grants WHERE day BETWEEN ? AND ? AND day != ?",
+                    (start_date, end_date, date.today().isoformat()))
     return {
         "usage_deleted": u,
         "hourly_deleted": h,
@@ -1430,6 +1487,10 @@ def delete_all_history() -> dict[str, int]:
         f = con.execute("DELETE FROM focus_sessions").rowcount
         q = con.execute("DELETE FROM quiz_attempts").rowcount
         q += con.execute("DELETE FROM limit_quiz_attempts").rowcount
+        today = date.today().isoformat()
+        con.execute("DELETE FROM quiz_seen")
+        con.execute("DELETE FROM quiz_reports")
+        con.execute("DELETE FROM quiz_grants WHERE day != ?", (today,))
     # Reclaim freed SQLite pages so erased records do not linger in free lists on disk.
     if _shared_connection.get() is None:
         vac_con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
@@ -1466,6 +1527,8 @@ def prune_old_data(retention_days: int) -> dict[str, int]:
         f = con.execute("DELETE FROM focus_sessions WHERE date(started_at, 'localtime') < ?", (cutoff,)).rowcount
         q = con.execute("DELETE FROM quiz_attempts WHERE date(created_at, 'localtime') < ?", (cutoff,)).rowcount
         q += con.execute("DELETE FROM limit_quiz_attempts WHERE day < ?", (cutoff,)).rowcount
+        for table in ("quiz_seen", "quiz_reports", "quiz_grants"):
+            con.execute(f"DELETE FROM {table} WHERE day < ?", (cutoff,))
     return {
         "usage_deleted": u,
         "hourly_deleted": h,
@@ -1506,6 +1569,8 @@ def export_all_user_data() -> dict[str, Any]:
         data["quiz_attempts"] = [dict(r) for r in quiz_rows]
         data["limit_quiz_attempts"] = [dict(r) for r in con.execute(
             "SELECT * FROM limit_quiz_attempts ORDER BY id")]
+        for table in ("quiz_grants", "quiz_seen", "quiz_reports", "quiz_interests"):
+            data[table] = [dict(r) for r in con.execute(f"SELECT * FROM {table}")]
 
     return {
         "export_version": 1,
@@ -1548,7 +1613,7 @@ def validate_backup(path: Path) -> dict[str, int]:
         version = int(con.execute("PRAGMA user_version").fetchone()[0])
         required = {"usage", "usage_hourly", "alerts", "events", "focus_sessions", "app_settings", "runtime_state"}
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if version not in (5, 6, 7, LATEST_SCHEMA_VERSION) or not required.issubset(tables):
+        if version not in (5, 6, 7, 8, LATEST_SCHEMA_VERSION) or not required.issubset(tables):
             raise ValueError("Backup has an unsupported or incomplete schema")
         return {"schema_version": version}
     finally:
@@ -1568,6 +1633,8 @@ def _today_limit_state() -> dict[str, list[dict]]:
             "SELECT created_at,action,scope,target FROM limit_audit WHERE date(created_at,'localtime')=?", (day,))]
         state["limit_extensions"] = ([dict(r) for r in con.execute(
             "SELECT * FROM limit_extensions WHERE day=?", (day,))] if version >= 8 else [])
+        state["quiz_grants"] = ([dict(r) for r in con.execute(
+            "SELECT * FROM quiz_grants WHERE day=?", (day,))] if version >= 9 else [])
         return state
 
 
@@ -1594,6 +1661,9 @@ def _merge_today_limit_state(state: dict[str, list[dict]]) -> None:
                         "ON CONFLICT(day,scope,target) DO UPDATE SET "
                         "allowed_seconds=max(allowed_seconds,excluded.allowed_seconds)",
                         (day, r["scope"], r["target"], r["allowed_seconds"]))
+        for r in state.get("quiz_grants", []):
+            con.execute("INSERT OR IGNORE INTO quiz_grants VALUES(?,?,?,?,?)",
+                        (r["grant_id"], day, r["scope"], r["target"], r["minutes"]))
         # The live session is authoritative for active grants and countdowns.
         for table in ("limit_waits", "limit_grants"):
             con.execute(f"DELETE FROM {table} WHERE day=?", (day,))
